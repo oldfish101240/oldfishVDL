@@ -17,6 +17,12 @@
 </div>
 <div class="queue-bottom">
     <div class="queue-search-row" id="queue-search-row">
+        <button type="button" class="queue-page-action-btn" aria-label="設定" title="設定" onclick="openSettingsModal()">
+            <img src="assets/settings.png" alt="">
+        </button>
+        <button type="button" class="queue-page-action-btn" aria-label="關於" title="關於" onclick="openAboutModal()">
+            <img src="assets/about.png" alt="">
+        </button>
         <div class="dev-cmd-input-shell dev-cmd-input-shell--queue" data-dev-cmd-shell>
             <input class="search-input" id="queue-video-url" type="text" placeholder="請輸入影片網址..." autocomplete="off" spellcheck="false">
             <div class="dev-cmd-suggest-list" role="listbox" aria-label="Dev command 候選"></div>

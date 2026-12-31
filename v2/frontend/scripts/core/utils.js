@@ -219,14 +219,6 @@ function hideLoading() {
 }
 
 /**
- * Toggle sidebar collapse state
- */
-function toggleSidebar() {
-    var sidebar = document.getElementById('sidebar');
-    sidebar.classList.toggle('collapsed');
-}
-
-/**
  * Toast notification function
  */
 window.__ofShowToast = function(title, message, variant = 'success') {

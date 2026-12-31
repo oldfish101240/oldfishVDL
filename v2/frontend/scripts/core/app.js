@@ -5,6 +5,7 @@
 
 // Page cache for dynamic content loading
 const pageCache = {};
+const modalPageLoadPromises = {};
 let activePageName = null;
 let pageTransitionId = 0;
 
@@ -46,13 +47,21 @@ async function loadPageContent(pageName) {
 async function showPage(pageName) {
     const pageContent = document.getElementById('page-content');
     if (!pageContent || (activePageName === pageName && pageContent.children.length)) return;
+    if (pageName === 'settings') {
+        await openSettingsModal();
+        return;
+    }
+    if (pageName === 'about') {
+        await openAboutModal();
+        return;
+    }
+
     const previousPageName = activePageName;
     if (previousPageName &&
         isQueueWorkspacePage(previousPageName) &&
         isQueueWorkspacePage(pageName) &&
         pageContent.children.length) {
         activePageName = pageName;
-        document.getElementById('nav-queue').classList.add('selected');
         if (typeof renderQueue === 'function') renderQueue();
         const queueBottom = document.querySelector('.queue-bottom');
         if (queueBottom) queueBottom.classList.add('visible');
@@ -61,32 +70,6 @@ async function showPage(pageName) {
     activePageName = pageName;
     const canonicalPageName = getCanonicalPageName(pageName);
     const transitionId = ++pageTransitionId;
-    // Update navigation selection state
-    document.getElementById('nav-queue').classList.remove('selected');
-    document.getElementById('nav-settings').classList.remove('selected');
-    const navAbout = document.getElementById('nav-about');
-    if (navAbout) navAbout.classList.remove('selected');
-
-    // Set current page navigation as selected
-    if (canonicalPageName === 'queue') {
-        document.getElementById('nav-queue').classList.add('selected');
-    } else if (pageName === 'settings') {
-        document.getElementById('nav-settings').classList.add('selected');
-    } else if (pageName === 'about') {
-        const navA = document.getElementById('nav-about');
-        if (navA) navA.classList.add('selected');
-    }
-
-    const mainEl = document.querySelector('.main');
-
-    // Set scroll behavior
-    if (mainEl) {
-        if (pageName === 'settings') {
-            mainEl.style.overflowY = 'auto';
-        } else {
-            mainEl.style.overflowY = 'hidden';
-        }
-    }
 
     // Fade out current content
     pageContent.classList.add('fade-out');
@@ -117,40 +100,7 @@ async function showPage(pageName) {
             const queueBottom = document.querySelector('.queue-bottom');
             if (queueBottom) queueBottom.classList.add('visible');
         }, 20);
-    } else if (pageName === 'settings') {
-        if (typeof loadSettings === 'function') loadSettings();
-        // Show settings page bottom bar animation
-        setTimeout(() => {
-            const settingsBottom = document.querySelector('.settings-fixed-bottom');
-            if (settingsBottom) settingsBottom.classList.add('visible');
-        }, 100);
-    } else if (pageName === 'about') {
-        // Inject version number and GitHub link
-        try { document.getElementById('about-version').textContent = (window.__APP_VERSION || '未知'); } catch(e) {}
-        try {
-            var link = document.getElementById('about-github');
-            if (link) {
-                link.addEventListener('click', function(ev){
-                    ev.preventDefault();
-                    // Open with system default browser
-                    try {
-                        window.api.open_external_link('https://github.com/oldfish101240/oldfish-Video-Downloader');
-                    } catch(e) {
-                        console.error('無法開啟外部連結:', e);
-                        // Fallback
-                        try { window.open('https://github.com/oldfish101240/oldfish-Video-Downloader', '_blank'); } catch(_) {}
-                    }
-                });
-            }
-        } catch(e) {}
     }
-
-    // Hide bottom bars that do not belong to the active page.  Previously this
-    // also hid the queue/settings bar immediately after scheduling it to show.
-    const queueBottom = document.querySelector('.queue-bottom');
-    const settingsBottom = document.querySelector('.settings-fixed-bottom');
-    if (canonicalPageName !== 'queue' && queueBottom) queueBottom.classList.remove('visible');
-    if (pageName !== 'settings' && settingsBottom) settingsBottom.classList.remove('visible');
 
     // Bind page-specific events
     if (typeof bindPageEvents === 'function') bindPageEvents(pageName);
@@ -163,6 +113,75 @@ async function showPage(pageName) {
             console.warn('重新初始化 dev command hints 失敗:', eDevReinit); 
         }
     });
+}
+
+async function ensureModalPageContent(pageName, containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) throw new Error(`Missing modal content container: ${containerId}`);
+    if (container.dataset.pageLoaded === 'true') return container;
+
+    if (!modalPageLoadPromises[pageName]) {
+        modalPageLoadPromises[pageName] = loadPageContent(pageName).then(html => {
+            container.innerHTML = html;
+            container.dataset.pageLoaded = 'true';
+            return container;
+        }).catch(error => {
+            delete modalPageLoadPromises[pageName];
+            throw error;
+        });
+    }
+    await modalPageLoadPromises[pageName];
+    return container;
+}
+
+async function openSettingsModal() {
+    const overlay = document.getElementById('settings-modal-bg');
+    if (!overlay) return;
+    openPopupOverlay(overlay);
+
+    try {
+        await ensureModalPageContent('settings', 'settings-modal-content');
+        if (typeof loadSettings === 'function') loadSettings();
+    } catch (error) {
+        console.error('開啟設定失敗:', error);
+        showModal('載入失敗', '設定頁面載入失敗，請稍後再試。');
+    }
+}
+
+function closeSettingsModal() {
+    closePopupOverlay(document.getElementById('settings-modal-bg'));
+}
+
+async function openAboutModal() {
+    const overlay = document.getElementById('about-modal-bg');
+    if (!overlay) return;
+    openPopupOverlay(overlay);
+
+    try {
+        await ensureModalPageContent('about', 'about-modal-content');
+        const version = document.getElementById('about-version');
+        if (version) version.textContent = window.__APP_VERSION || '未知';
+
+        const link = document.getElementById('about-github');
+        if (link) {
+            link.onclick = function(event) {
+                event.preventDefault();
+                try {
+                    window.api.open_external_link('https://github.com/oldfish101240/oldfish-Video-Downloader');
+                } catch (error) {
+                    console.error('無法開啟外部連結:', error);
+                    window.open('https://github.com/oldfish101240/oldfish-Video-Downloader', '_blank');
+                }
+            };
+        }
+    } catch (error) {
+        console.error('開啟關於頁面失敗:', error);
+        showModal('載入失敗', '關於頁面載入失敗，請稍後再試。');
+    }
+}
+
+function closeAboutModal() {
+    closePopupOverlay(document.getElementById('about-modal-bg'));
 }
 
 /**

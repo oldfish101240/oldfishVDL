@@ -3,6 +3,8 @@ const vm = require('vm');
 const assert = require('assert');
 
 const html = fs.readFileSync('v2/frontend/index.html', 'utf8');
+const queueHtml = fs.readFileSync('v2/frontend/pages/queue.html', 'utf8');
+const queueCss = fs.readFileSync('v2/frontend/styles/pages/queue.css', 'utf8');
 const source = fs.readFileSync(
     'v2/frontend/scripts/core/app.js',
     'utf8'
@@ -23,7 +25,17 @@ assert.strictEqual(vm.runInContext("getCanonicalPageName('about')", context), 'a
 assert.strictEqual(vm.runInContext("isQueueWorkspacePage('home')", context), true);
 assert.strictEqual(vm.runInContext("isQueueWorkspacePage('queue')", context), true);
 assert.strictEqual(vm.runInContext("isQueueWorkspacePage('settings')", context), false);
-assert.match(html, /id="nav-queue"[\s\S]*?<span class="nav-text">下載<\/span>/);
-assert.doesNotMatch(html, /id="nav-home"/);
+assert.doesNotMatch(html, /class="sidebar"/);
+assert.doesNotMatch(html, /id="nav-(?:queue|settings|about)"/);
+assert.match(queueHtml, /id="queue-search-row">[\s\S]*aria-label="設定"[\s\S]*aria-label="關於"[\s\S]*class="dev-cmd-input-shell/);
+assert.doesNotMatch(queueHtml, /queue-page-actions/);
+assert.match(queueHtml, /class="queue-page-action-btn"[^>]*>[\s\S]*?<img/);
+assert.match(queueCss, /\.queue-bottom\s*\{[^}]*left:\s*160px/);
+assert.doesNotMatch(queueCss, /left:\s*50%/);
+assert.match(queueCss, /@media \(max-width: 500px\)[\s\S]*?\.queue-search-row \.dev-cmd-input-shell--queue\s*\{[^}]*min-width:\s*0/);
+assert.match(html, /id="settings-modal-bg"[\s\S]*?role="dialog"/);
+assert.match(html, /id="about-modal-bg"[\s\S]*?role="dialog"/);
+assert.match(source, /function closeSettingsModal\(\)/);
+assert.match(source, /function closeAboutModal\(\)/);
 
-console.log('Queue route and sidebar labels OK');
+console.log('Queue route and download-page modal entries OK');

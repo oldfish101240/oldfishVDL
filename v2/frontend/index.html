@@ -38,25 +38,6 @@
     <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
     <div id="custom-context-menu" class="custom-context-menu" role="menu" aria-hidden="true"></div>
     <div class="container">
-        <div class="sidebar" id="sidebar">
-            <div class="menu-btn" onclick="toggleSidebar()">
-                <img src="assets/menu.png" alt="menu">
-            </div>
-            <div class="nav-item selected" id="nav-queue" onclick="showPage('queue')">
-                <img src="assets/quene.png" alt="下載">
-                <span class="nav-text">下載</span>
-            </div>
-            <!-- 將以下兩個按鈕固定在側邊欄底部 -->
-            <div class="sidebar-spacer"></div>
-            <div class="nav-item" id="nav-settings" onclick="showPage('settings')">
-                <img src="assets/settings.png" alt="設定">
-                <span class="nav-text">設定</span>
-            </div>
-            <div class="nav-item" id="nav-about" onclick="showPage('about')">
-                <img src="assets/about.png" alt="關於">
-                <span class="nav-text">關於</span>
-            </div>
-        </div>
         <div class="main">
             <!-- 動態內容容器 -->
             <div id="page-content" class="page-content">
@@ -67,6 +48,24 @@
     <!-- 全局載入中遮罩 -->
     <div class="loading-bg" id="loading-bg">
         <div class="loading-card">載入中...</div>
+    </div>
+    <div class="page-modal-overlay app-modal-overlay" id="settings-modal-bg" onclick="if(event.target===this) closeSettingsModal();">
+        <section class="page-modal page-modal--settings app-modal-surface" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onclick="event.stopPropagation();">
+            <header class="page-modal-header">
+                <h2 id="settings-modal-title">設定</h2>
+                <button class="page-modal-close" type="button" aria-label="關閉設定" onclick="closeSettingsModal()">×</button>
+            </header>
+            <div class="page-modal-content" id="settings-modal-content"></div>
+        </section>
+    </div>
+    <div class="page-modal-overlay app-modal-overlay" id="about-modal-bg" onclick="if(event.target===this) closeAboutModal();">
+        <section class="page-modal page-modal--about app-modal-surface" role="dialog" aria-modal="true" aria-labelledby="about-modal-title" onclick="event.stopPropagation();">
+            <header class="page-modal-header">
+                <h2 id="about-modal-title">關於</h2>
+                <button class="page-modal-close" type="button" aria-label="關閉關於" onclick="closeAboutModal()">×</button>
+            </header>
+            <div class="page-modal-content page-modal-content--about" id="about-modal-content"></div>
+        </section>
     </div>
     <div class="modal-bg app-modal-overlay" id="modal-bg">
         <div class="modal app-modal-surface">

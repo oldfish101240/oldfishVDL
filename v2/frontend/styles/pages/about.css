@@ -1,5 +1,15 @@
 /* About Page Styles */
 
+.about-container {
+    align-items: center;
+    padding: 20px;
+}
+
+.about-content-wrap {
+    width: 100%;
+    max-width: 680px;
+}
+
 .title-brand--about {
     margin-top: 0;
     margin-bottom: 16px;
