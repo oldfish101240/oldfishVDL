@@ -37,15 +37,15 @@
     --of-overlay: rgba(0, 0, 0, 0.45);
     --of-on-accent: #ffffff;
 
-    /* 主色調預設（theme.js 會覆寫整組衍生色；預設藍色） */
-    --of-accent: #3498db;
-    --of-accent-hover: #2980b9;
-    --of-accent-dark: #2471a3;
-    --of-accent-rgb: 52, 152, 219;
-    --of-accent-hover-rgb: 41, 128, 185;
-    --of-accent-light: #85c1e9;
-    --of-accent-lighter: #5dade2;
-    --of-accent-active: #1f618d;
+    /* 主色調預設（theme.js 會覆寫整組衍生色；預設綠色） */
+    --of-accent: #2ecc71;
+    --of-accent-hover: #27ae60;
+    --of-accent-dark: #219150;
+    --of-accent-rgb: 46, 204, 113;
+    --of-accent-hover-rgb: 39, 174, 96;
+    --of-accent-light: #9de2bc;
+    --of-accent-lighter: #82d9a8;
+    --of-accent-active: #1f8f4d;
     --of-accent-muted-bg: #1a2836;
     --of-accent-muted-bg-hover: #1f3144;
     --of-accent-muted-border: #2a4560;
@@ -510,7 +510,7 @@ body.light-theme .title-brand-icon {
 }
 .appearance-ui-nav--active {
     background: var(--preview-accent, var(--of-accent));
-    box-shadow: 0 0 4px rgba(var(--of-accent-rgb, 52, 152, 219), 0.45);
+    box-shadow: 0 0 4px rgba(var(--of-accent-rgb, 46, 204, 113), 0.45);
 }
 .appearance-ui-main {
     flex: 1 1 0;
@@ -546,7 +546,7 @@ body.light-theme .title-brand-icon {
     height: 12px;
     border-radius: 4px;
     background: var(--preview-accent, var(--of-accent));
-    box-shadow: 0 1px 4px rgba(var(--of-accent-rgb, 52, 152, 219), 0.35);
+    box-shadow: 0 1px 4px rgba(var(--of-accent-rgb, 46, 204, 113), 0.35);
 }
 .appearance-ui-card {
     flex: 1;

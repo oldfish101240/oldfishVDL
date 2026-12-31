@@ -3,20 +3,8 @@
  * （對齊 Desktop 參考版 main.html 外觀）
  */
 
-/* --- 強調色（data-accent on html；預設藍色） --- */
+/* --- 強調色（data-accent on html；預設綠色） --- */
 :root,
-[data-accent="blue"] {
-    --of-accent: #3498db;
-    --of-accent-hover: #2980b9;
-    --of-accent-dark: #2471a3;
-    --of-accent-rgb: 52, 152, 219;
-    --of-accent-soft: rgba(52, 152, 219, 0.25);
-    --of-accent-glow: rgba(52, 152, 219, 0.4);
-    --of-accent-soft-08: rgba(52, 152, 219, 0.08);
-    --of-accent-soft-16: rgba(52, 152, 219, 0.16);
-    --of-accent-soft-22: rgba(52, 152, 219, 0.22);
-}
-
 [data-accent="green"] {
     --of-accent: #2ecc71;
     --of-accent-hover: #27ae60;
@@ -27,6 +15,18 @@
     --of-accent-soft-08: rgba(46, 204, 113, 0.08);
     --of-accent-soft-16: rgba(46, 204, 113, 0.16);
     --of-accent-soft-22: rgba(46, 204, 113, 0.22);
+}
+
+[data-accent="blue"] {
+    --of-accent: #3498db;
+    --of-accent-hover: #2980b9;
+    --of-accent-dark: #2471a3;
+    --of-accent-rgb: 52, 152, 219;
+    --of-accent-soft: rgba(52, 152, 219, 0.25);
+    --of-accent-glow: rgba(52, 152, 219, 0.4);
+    --of-accent-soft-08: rgba(52, 152, 219, 0.08);
+    --of-accent-soft-16: rgba(52, 152, 219, 0.16);
+    --of-accent-soft-22: rgba(52, 152, 219, 0.22);
 }
 
 [data-accent="purple"] {
@@ -146,20 +146,6 @@
 input[type="checkbox"],
 input[type="radio"] {
     accent-color: var(--of-accent);
-}
-
-.toast-icon-badge {
-    display: inline-flex;
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    background: var(--of-accent-soft);
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    color: var(--of-accent);
-    font-weight: 700;
-    flex-shrink: 0;
 }
 
 /* --- 設定頁：主題模式預覽卡片 --- */

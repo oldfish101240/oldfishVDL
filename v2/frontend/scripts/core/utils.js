@@ -8,7 +8,6 @@ let downloadQueue = [];
 let nextTaskId = 0;
 window.__ofDevCommandsEnabled = false;
 window.__ofHideDevCommandEnableWarn = false;
-window.__ofNotificationsEnabled = true;
 
 // Audio quality options for MP3, AAC, FLAC, WAV
 const AUDIO_QUALITIES = [
@@ -231,73 +230,6 @@ function hideLoading() {
     var lb = document.getElementById('loading-bg');
     if (lb) { lb.style.display = 'none'; }
 }
-
-/**
- * Toast notification function
- */
-window.__ofShowToast = function(title, message, variant = 'success') {
-    try {
-        if (!window.__ofNotificationsEnabled) {
-            return;
-        }
-        const container = document.getElementById('toast-container');
-        if (!container) {
-            console.warn('toast container missing');
-            return;
-        }
-
-        const toast = document.createElement('div');
-        toast.className = `toast-item ${variant || 'success'}`.trim();
-
-        const titleEl = document.createElement('div');
-        titleEl.className = 'toast-title';
-        const iconWrap = document.createElement('span');
-        iconWrap.className = 'toast-icon-badge';
-        iconWrap.textContent = '✓';
-        const titleText = document.createElement('span');
-        titleText.textContent = title || '通知';
-        titleEl.appendChild(iconWrap);
-        titleEl.appendChild(titleText);
-
-        const msgEl = document.createElement('div');
-        msgEl.className = 'toast-message';
-        msgEl.textContent = message || '';
-
-        const closeBtn = document.createElement('button');
-        closeBtn.className = 'toast-close';
-        closeBtn.setAttribute('aria-label', '關閉通知');
-        closeBtn.innerHTML = '&times;';
-
-        const progressBar = document.createElement('div');
-        progressBar.className = 'toast-progress';
-        const progress = document.createElement('span');
-        progressBar.appendChild(progress);
-
-        toast.appendChild(titleEl);
-        toast.appendChild(msgEl);
-        toast.appendChild(closeBtn);
-        toast.appendChild(progressBar);
-
-        container.appendChild(toast);
-
-        const hideToast = () => {
-            toast.style.animation = 'toastFadeOut 0.35s forwards';
-            setTimeout(() => {
-                toast.remove();
-            }, 320);
-        };
-
-        const autoTimer = setTimeout(hideToast, 4500);
-
-        closeBtn.addEventListener('click', () => {
-            clearTimeout(autoTimer);
-            hideToast();
-        });
-
-    } catch (err) {
-        console.error('顯示 Toast 失敗', err);
-    }
-};
 
 /**
  * Clipboard functions

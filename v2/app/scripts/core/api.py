@@ -650,7 +650,6 @@ class Api(QObject):
                     if eta_str:
                         status = f"{status} - 剩餘 {eta_str}"
                 
-                download_console(f"[進度] 任務{task_id}: {percent:.1f}% - {status}", level=LogLevel.INFO)
                 try:
                     with self._lock:
                         self._last_progress_percent[str(task_id)] = float(percent)
@@ -661,11 +660,8 @@ class Api(QObject):
                 safe_file_arg = (file_arg or '').replace('\\', '/')
                 # 獲取任務格式（用於避免同名文件不同格式時抓錯狀態）
                 task_format = ''
-                task_url = ''
                 with self._lock:
                     task_format = self.task_formats.get(str(task_id), '')
-                    task_url = self.task_urls.get(str(task_id), '')
-                download_console(f"[進度更新] 任務{task_id}: {percent:.1f}% - {status}, 格式: {task_format}, URL: {task_url}", level=LogLevel.DEBUG)
                 # 傳遞 status（已包含 ETA）和格式給前端
                 self._progress_dispatcher.publish(task_id, task_id, percent, status, '', safe_file_arg, task_format)
             elif status_key == 'finished':
@@ -835,13 +831,11 @@ class Api(QObject):
                             with self._lock:
                                 playlist_title = self.playlist_titles.get(str(playlist_group_id)) or '播放清單'
                             playlist_title_display = _ellipsis(playlist_title)
-                            self._safe_eval_js("window.__ofShowToast", "播放清單下載完成", f"\"{playlist_title_display}\"已下載完成")
                             self._send_notification("播放清單下載完成", f"\"{playlist_title_display}\"已下載完成")
                         else:
-                            self._safe_eval_js("window.__ofShowToast", "影片下載完成", f"\"{video_title_display}\"已下載完成")
                             self._send_notification("影片下載完成", f"\"{video_title_display}\"已下載完成")
-                    except Exception as toast_err:
-                        download_console(f"顯示 Toast 失敗: {toast_err}")
+                    except Exception as notification_err:
+                        download_console(f"發送桌面通知失敗: {notification_err}")
                     
         except Exception as e:
             download_console(f"通知下載完成失敗: {e}", level=LogLevel.WARNING)

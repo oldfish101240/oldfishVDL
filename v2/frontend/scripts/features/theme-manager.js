@@ -6,7 +6,7 @@ const ThemeManager = (function() {
     const VALID_MODES = ['dark', 'system'];
     const VALID_ACCENTS = ['green', 'blue', 'purple', 'orange'];
     let themeMode = 'dark';
-    let themeAccent = 'blue';
+    let themeAccent = 'green';
     let systemMq = null;
     let startupReady = false;
 
@@ -15,7 +15,7 @@ const ThemeManager = (function() {
     }
 
     function normalizeAccent(accent) {
-        return VALID_ACCENTS.includes(accent) ? accent : 'blue';
+        return VALID_ACCENTS.includes(accent) ? accent : 'green';
     }
 
     function getResolvedTheme() {
@@ -110,7 +110,7 @@ const ThemeManager = (function() {
         if (!settings) return;
         applyTheme(
             settings.themeMode || 'dark',
-            settings.themeAccent || 'blue'
+            settings.themeAccent || 'green'
         );
     }
 

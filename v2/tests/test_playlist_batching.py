@@ -53,6 +53,8 @@ class PlaylistBatchingTests(unittest.TestCase):
 
         Api._notify_download_complete_safely(state, 2, 'url-2')
         self.assertEqual(len(notifications), 1)
+        self.assertEqual(notifications[0], ('播放清單下載完成', '"Test playlist"已下載完成'))
+        self.assertFalse(any(call[0] == 'window.__ofShowToast' for call in state.js_calls))
         self.assertEqual(state.playlist_notified, {'group-1'})
 
     def test_failed_playlist_task_prevents_completion_notification(self):
@@ -66,6 +68,7 @@ class PlaylistBatchingTests(unittest.TestCase):
     @staticmethod
     def _notification_state():
         notifications = []
+        js_calls = []
 
         class Dispatcher:
             def flush(self, task_id):
@@ -91,10 +94,11 @@ class PlaylistBatchingTests(unittest.TestCase):
             playlist_titles={'group-1': 'Test playlist'},
             downloading_urls=set(),
             settings_manager=SettingsManager(),
-            _safe_eval_js=lambda *args: None,
+            _safe_eval_js=lambda *args: js_calls.append(args),
             _process_pending_tasks_for_url=lambda url: None,
             _send_notification=lambda *args: notifications.append(args),
         )
+        state.js_calls = js_calls
         return state, notifications
 
 

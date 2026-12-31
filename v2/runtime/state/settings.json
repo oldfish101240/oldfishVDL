@@ -1,7 +1,7 @@
 {
   "addResolutionToFilename": false,
   "customDownloadPath": "",
-  "enableDevCommands": true,
+  "enableDevCommands": false,
   "enableNotifications": true,
   "hideDevCommandEnableWarning": false,
   "maxConcurrentDownloads": 3,

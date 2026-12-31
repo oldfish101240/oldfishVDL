@@ -1,90 +1,139 @@
-<div class="settings-page" id="settings-page">
-    <div class="settings-container">
-        <div class="settings-section">
-            <h3 class="settings-section-title">通知設定</h3>
-            <div class="settings-item">
-                <label class="settings-checkbox-label">
-                    <input type="checkbox" id="enable-notifications" class="settings-checkbox">
-                    <span style="margin-left: 8px;">啟用下載完成通知(實驗性)</span>
-                </label>
-            </div>
-            <div class="settings-item" style="margin-top: 16px;">
-                <span class="settings-label-block">
-                    播放清單通知會在所有影片成功下載後發送。
-                </span>
-            </div>
-        </div>
-
-        <div class="settings-section">
-            <h3 class="settings-section-title">下載設定</h3>
-            <div class="settings-item">
-                <label class="settings-checkbox-label">
-                    <input type="checkbox" id="add-resolution-to-filename" class="settings-checkbox">
-                    <span style="margin-left: 8px;">在檔名後方加上影片格式</span>
-                </label>
-            </div>
-            <div class="settings-item">
-                <label class="settings-label-block">
-                    同時下載影片數量上限（建議 3~5）：
-                </label>
-                <input type="number" id="max-concurrent-downloads" class="settings-input"
-                       min="1" step="1"
-                       style="width: 140px;">
-            </div>
-            <div class="settings-item">
-                <label class="settings-label-block">
-                    自訂下載路徑：
-                </label>
-                <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-                    <input type="text" id="custom-download-path" class="settings-input"
-                           placeholder="請輸入下載路徑..."
-                           style="flex: 1; min-width: 200px;">
-                    <button type="button" id="browse-download-path" class="settings-btn-secondary"
-                            style="padding: 10px 22px; min-width: 96px; white-space: nowrap;">
-                        瀏覽
-                    </button>
+<div class="settings-page settings-page--redesign" id="settings-page">
+    <div class="settings-container settings-stack">
+        <!-- 下載設定 -->
+        <section class="settings-section settings-card" aria-labelledby="settings-sec-download">
+            <div class="settings-card-header">
+                <div class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                </div>
+                <div class="settings-card-heading">
+                    <h3 class="settings-section-title" id="settings-sec-download">下載設定</h3>
+                    <p class="settings-section-desc">管理檔名格式、同時下載數量與檔案儲存位置</p>
                 </div>
             </div>
-        </div>
 
-        <div class="settings-section">
-            <h3 class="settings-section-title">外觀 (實驗性)</h3>
-            <div class="settings-item">
-                <label class="settings-label-block">強調色</label>
-                <div class="accent-picker" id="accent-picker" role="radiogroup" aria-label="強調色">
-                    <button type="button" class="accent-swatch" data-accent="green" aria-pressed="false" title="綠色">
-                        <span class="accent-swatch-dot" style="--swatch-color: #2ecc71;"></span>
-                        <span class="accent-swatch-label">綠色</span>
-                    </button>
-                    <button type="button" class="accent-swatch selected" data-accent="blue" aria-pressed="true" title="藍色">
-                        <span class="accent-swatch-dot" style="--swatch-color: #3498db;"></span>
-                        <span class="accent-swatch-label">藍色</span>
-                    </button>
-                    <button type="button" class="accent-swatch" data-accent="purple" aria-pressed="false" title="紫色">
-                        <span class="accent-swatch-dot" style="--swatch-color: #9b59b6;"></span>
-                        <span class="accent-swatch-label">紫色</span>
-                    </button>
-                    <button type="button" class="accent-swatch" data-accent="orange" aria-pressed="false" title="橙色">
-                        <span class="accent-swatch-dot" style="--swatch-color: #e67e22;"></span>
-                        <span class="accent-swatch-label">橙色</span>
-                    </button>
+            <div class="settings-card-body">
+                <div class="setting-row">
+                    <div class="setting-row-info">
+                        <label class="setting-row-label" for="add-resolution-to-filename">在檔名後方加上影片格式</label>
+                        <p class="setting-row-desc">下載時於標題後方自動附加畫質或音訊位元率，例如 <code>_1080p</code> 或 <code>_320kbps</code>。</p>
+                    </div>
+                    <label class="setting-switch" for="add-resolution-to-filename">
+                        <input type="checkbox" id="add-resolution-to-filename" class="settings-checkbox setting-switch-input">
+                        <span class="setting-switch-track" aria-hidden="true"></span>
+                    </label>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-row-info">
+                        <label class="setting-row-label" for="max-concurrent-downloads">同時下載數量上限</label>
+                        <p class="setting-row-desc">設定可同時進行的下載任務數（1～10，建議 3～5 部以平衡速度與穩定度）。</p>
+                    </div>
+                    <div class="setting-number-field">
+                        <input type="number" id="max-concurrent-downloads" class="settings-input setting-number-input" min="1" max="10" step="1">
+                        <span class="setting-number-unit">部</span>
+                    </div>
+                </div>
+
+                <div class="setting-row setting-row--stack">
+                    <div class="setting-row-info">
+                        <label class="setting-row-label" for="custom-download-path">自訂下載路徑</label>
+                        <p class="setting-row-desc">留空則使用程式預設下載資料夾；播放清單會在該路徑下自動建立子資料夾。</p>
+                    </div>
+                    <div class="setting-path-group">
+                        <input type="text" id="custom-download-path" class="settings-input setting-path-input" placeholder="使用預設下載路徑（或點擊右側「瀏覽」選擇）">
+                        <button type="button" id="browse-download-path" class="settings-btn-secondary setting-path-btn">瀏覽</button>
+                    </div>
                 </div>
             </div>
-        </div>
+        </section>
 
-        <div class="settings-section">
-            <h3 class="settings-section-title">開發者選項</h3>
-            <div class="settings-item">
-                <label class="settings-checkbox-label">
-                    <input type="checkbox" id="enable-dev-commands" class="settings-checkbox">
-                    <span style="margin-left: 8px;">啟用 Dev Command（開發/測試用）</span>
-                </label>
+        <!-- 通知設定 -->
+        <section class="settings-section settings-card" aria-labelledby="settings-sec-notify">
+            <div class="settings-card-header">
+                <div class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                </div>
+                <div class="settings-card-heading">
+                    <h3 class="settings-section-title" id="settings-sec-notify">通知設定</h3>
+                    <p class="settings-section-desc">控制下載完成時的系統桌面提醒</p>
+                </div>
             </div>
-        </div>
 
+            <div class="settings-card-body">
+                <div class="setting-row">
+                    <div class="setting-row-info">
+                        <label class="setting-row-label" for="enable-notifications">啟用 Windows 桌面通知</label>
+                        <p class="setting-row-desc">單一影片完成時即時提醒；關閉後仍可在佇列頁面檢視進度。</p>
+                    </div>
+                    <label class="setting-switch" for="enable-notifications">
+                        <input type="checkbox" id="enable-notifications" class="settings-checkbox setting-switch-input">
+                        <span class="setting-switch-track" aria-hidden="true"></span>
+                    </label>
+                </div>
+
+                <div class="setting-info-note">
+                    <span class="setting-info-dot" aria-hidden="true"></span>
+                    <span>播放清單通知會在清單中<strong>所有影片都成功下載</strong>後才統一發送。</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 外觀設定 -->
+        <section class="settings-section settings-card" aria-labelledby="settings-sec-appearance">
+            <div class="settings-card-header">
+                <div class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"></circle>
+                        <circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"></circle>
+                        <circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"></circle>
+                        <circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"></circle>
+                        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+                    </svg>
+                </div>
+                <div class="settings-card-heading">
+                    <div class="settings-title-line">
+                        <h3 class="settings-section-title" id="settings-sec-appearance">外觀</h3>
+                        <span class="settings-badge">實驗性</span>
+                    </div>
+                    <p class="settings-section-desc">選擇介面主要按鈕、焦點框與進度條的強調色</p>
+                </div>
+            </div>
+
+            <div class="settings-card-body">
+                <div class="setting-row setting-row--stack">
+                    <div class="accent-picker" id="accent-picker" role="radiogroup" aria-label="強調色">
+                        <button type="button" class="accent-swatch selected" data-accent="green" aria-pressed="true" title="綠色">
+                            <span class="accent-swatch-dot" style="--swatch-color: #2ecc71;"></span>
+                            <span class="accent-swatch-label">綠色</span>
+                        </button>
+                        <button type="button" class="accent-swatch" data-accent="blue" aria-pressed="false" title="藍色">
+                            <span class="accent-swatch-dot" style="--swatch-color: #3498db;"></span>
+                            <span class="accent-swatch-label">藍色</span>
+                        </button>
+                        <button type="button" class="accent-swatch" data-accent="purple" aria-pressed="false" title="紫色">
+                            <span class="accent-swatch-dot" style="--swatch-color: #9b59b6;"></span>
+                            <span class="accent-swatch-label">紫色</span>
+                        </button>
+                        <button type="button" class="accent-swatch" data-accent="orange" aria-pressed="false" title="橙色">
+                            <span class="accent-swatch-dot" style="--swatch-color: #e67e22;"></span>
+                            <span class="accent-swatch-label">橙色</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 重設區 -->
         <div class="settings-reset-section">
-            <button class="settings-btn-secondary settings-reset-btn" onclick="resetSettings()">重設為預設值</button>
+            <button type="button" class="settings-btn-secondary settings-reset-btn" onclick="resetSettings()">重設為預設值</button>
         </div>
-
     </div>
 </div>

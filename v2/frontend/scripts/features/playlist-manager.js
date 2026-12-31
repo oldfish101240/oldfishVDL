@@ -768,11 +768,8 @@ function syncPlaylistToolbarState() {
 
 let _playlistDuplicateChecking = false;
 
-function _dispatchPlaylistBatch(tasks, playlistTitle, playlistGroupId, backend, skippedCount = 0) {
+function _dispatchPlaylistBatch(tasks, playlistTitle, playlistGroupId, backend) {
     if (!Array.isArray(tasks) || tasks.length === 0) {
-        if (typeof __ofShowToast === 'function') {
-            __ofShowToast('未加入下載', '已略過所有重複影片');
-        }
         return;
     }
 
@@ -822,10 +819,6 @@ function _dispatchPlaylistBatch(tasks, playlistTitle, playlistGroupId, backend, 
             .then(result => {
                 if (typeof result === 'string' && result.indexOf('批量下載失敗') !== -1) {
                     throw new Error(result);
-                }
-                if (typeof __ofShowToast === 'function') {
-                    const skipNote = skippedCount > 0 ? `（已跳過 ${skippedCount} 部）` : '';
-                    __ofShowToast('下載開始', `已將 ${tasks.length} 部影片加入下載佇列${skipNote}`);
                 }
             })
             .catch(handleStartFailure);
@@ -929,8 +922,6 @@ function startPlaylistDownload() {
                     const mode = decision?.mode || 'skip';
                     const perItemActions = decision?.actions || {};
                     const finalTasks = [];
-                    let skippedCount = 0;
-
                     candidateTasks.forEach(task => {
                         const key = String(task.id ?? task.url ?? '');
                         const dup = dupById.get(key) || dupById.get(String(task.url || ''));
@@ -944,7 +935,6 @@ function startPlaylistDownload() {
                             : mode;
 
                         if (itemAction === 'skip') {
-                            skippedCount += 1;
                             return;
                         }
 
@@ -953,7 +943,7 @@ function startPlaylistDownload() {
                         finalTasks.push(task);
                     });
 
-                    _dispatchPlaylistBatch(finalTasks, playlistTitle, playlistGroupId, backend, skippedCount);
+                    _dispatchPlaylistBatch(finalTasks, playlistTitle, playlistGroupId, backend);
                 },
                 onCancel() {
                     // 保留播放清單視窗讓用戶調整勾選或格式

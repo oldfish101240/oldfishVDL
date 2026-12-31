@@ -192,8 +192,6 @@ function loadSettings() {
         window.pywebview.api.load_settings()
             .then(settings => {
                 console.log('設定已載入:', settings);
-                window.__ofNotificationsEnabled = settings.enableNotifications !== false;
-                
                 // Update UI
                 const notificationCheckbox = document.getElementById('enable-notifications');
                 if (notificationCheckbox) {
@@ -283,7 +281,6 @@ function setupAutoSaveListeners() {
     if (notificationCheckbox && !notificationCheckbox.hasAttribute('data-listener-added')) {
         notificationCheckbox.addEventListener('change', function() {
             console.log('通知設定已變更，自動儲存中...');
-            window.__ofNotificationsEnabled = !!this.checked;
             if (typeof saveSettings === 'function') saveSettings(true); // Silent save
         });
         notificationCheckbox.setAttribute('data-listener-added', 'true');
@@ -359,7 +356,7 @@ function setupAutoSaveListeners() {
  */
 function saveSettings(silent = false) {
     const settings = {
-        enableNotifications: window.__ofNotificationsEnabled,
+        enableNotifications: document.getElementById('enable-notifications')?.checked !== false,
         addResolutionToFilename: document.getElementById('add-resolution-to-filename')?.checked || false,
         maxConcurrentDownloads: Number(document.getElementById('max-concurrent-downloads')?.value) || 3,
         customDownloadPath: document.getElementById('custom-download-path')?.value || '',
@@ -391,6 +388,66 @@ function saveSettings(silent = false) {
             });
     }
 }
+
+/**
+ * Reset all settings to defaults and persist to backend
+ */
+function resetSettings() {
+    const defaults = {
+        enableNotifications: true,
+        addResolutionToFilename: false,
+        maxConcurrentDownloads: 3,
+        customDownloadPath: '',
+        playlistNotificationMode: 'complete',
+        enableDevCommands: false,
+        hideDevCommandEnableWarning: false,
+        themeMode: 'dark',
+        themeAccent: 'green',
+    };
+
+    const applyDefaults = () => {
+        const notificationCheckbox = document.getElementById('enable-notifications');
+        if (notificationCheckbox) notificationCheckbox.checked = defaults.enableNotifications;
+
+        const resolutionCheckbox = document.getElementById('add-resolution-to-filename');
+        if (resolutionCheckbox) resolutionCheckbox.checked = defaults.addResolutionToFilename;
+
+        const maxConcInput = document.getElementById('max-concurrent-downloads');
+        if (maxConcInput) maxConcInput.value = String(defaults.maxConcurrentDownloads);
+
+        const downloadPathInput = document.getElementById('custom-download-path');
+        if (downloadPathInput) downloadPathInput.value = defaults.customDownloadPath;
+
+        window.__ofDevCommandsEnabled = defaults.enableDevCommands;
+        window.__ofHideDevCommandEnableWarn = defaults.hideDevCommandEnableWarning;
+
+        if (typeof ThemeManager !== 'undefined' && typeof ThemeManager.loadThemeFromSettings === 'function') {
+            ThemeManager.loadThemeFromSettings(defaults);
+        }
+
+        if (typeof saveSettings === 'function') {
+            saveSettings(true);
+        }
+
+        if (typeof __ofShowToast === 'function') {
+            __ofShowToast('已重設', '所有設定已還原為預設值');
+        } else if (typeof showModal === 'function') {
+            showModal('已重設', '所有設定已還原為預設值。');
+        }
+    };
+
+    if (typeof showConfirmModal === 'function') {
+        showConfirmModal(
+            '重設為預設值',
+            '確定要將所有設定還原為預設值嗎？',
+            applyDefaults
+        );
+    } else {
+        applyDefaults();
+    }
+}
+
+window.resetSettings = resetSettings;
 
 /**
  * Bind page-specific events

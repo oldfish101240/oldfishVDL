@@ -111,37 +111,109 @@ function renderQueue() {
 
     const esc = escapeHtml;
 
+    const FOLDER_ICON_SVG = `
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4.2l2 2H18.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9z"/>
+        </svg>
+    `;
+
+    const CHEVRON_ICON_SVG = `
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+        </svg>
+    `;
+
+    const EXTERNAL_LINK_SVG = `
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 4h6v6"/>
+            <path d="M10 14 20 4"/>
+            <path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/>
+        </svg>
+    `;
+
+    const CHECK_ICON_SVG = `
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.5 4.5L19 7.5"/>
+        </svg>
+    `;
+
+    function getStatusMeta(status) {
+        const s = typeof status === 'string' && status.trim() ? status.trim() : '等待中';
+        if (s === '已完成') {
+            return { key: 'completed', label: '已完成' };
+        }
+        if (s === '等待中') {
+            return { key: 'waiting', label: '等待中' };
+        }
+        if (s.startsWith('下載中') || s.includes('合併中') || s.includes('轉碼中')) {
+            return { key: 'downloading', label: s };
+        }
+        return { key: 'failed', label: s };
+    }
+
+    function formatShortLinkLabel(url) {
+        if (!url) return '';
+        try {
+            const parsed = new URL(url);
+            return parsed.hostname.replace(/^www\./i, '');
+        } catch (_) {
+            return url.length > 28 ? url.substring(0, 25) + '...' : url;
+        }
+    }
+
     function renderThumbnailContent(thumbnail) {
         const isRemoteThumbnail = /^https?:\/\//i.test(thumbnail);
         const isCachedThumbnail = /^\.\.\/runtime\/thumb_cache\/[a-f0-9]{32}\.jpg$/i.test(thumbnail);
         if (thumbnail && (isRemoteThumbnail || isCachedThumbnail)) {
-            return `<img src="${esc(thumbnail)}" alt="縮圖" referrerpolicy="no-referrer" onerror="console.warn('[佇列縮圖] 載入失敗:', this.src); this.parentElement.innerHTML='<div class=\\'queue-item-thumbnail-text\\'>找不到縮圖</div>'">`;
+            return `<img src="${esc(thumbnail)}" alt="縮圖" referrerpolicy="no-referrer" onerror="console.warn('[佇列縮圖] 載入失敗:', this.src); this.parentElement.innerHTML='<div class=\\'queue-item-thumbnail-text\\'>無縮圖</div>'">`;
         }
-        return `<div class="queue-item-thumbnail-text">找不到縮圖</div>`;
+        return `<div class="queue-item-thumbnail-text">無縮圖</div>`;
     }
 
-    function renderOneTask(task, isNested) {
-        const displayUrl = task.url.length > 50 ? task.url.substring(0, 47) + '...' : task.url;
+    function renderStatusPill(statusMeta) {
+        if (statusMeta.key === 'completed') {
+            return `<span class="queue-status-pill is-completed">${CHECK_ICON_SVG}<span>${esc(statusMeta.label)}</span></span>`;
+        }
+        return `<span class="queue-status-pill is-${statusMeta.key}"><span class="queue-status-dot" aria-hidden="true"></span><span>${esc(statusMeta.label)}</span></span>`;
+    }
+
+    function renderOneTask(task, isNested, indexNumber) {
+        const statusMeta = getStatusMeta(task.status);
+        const isCompleted = statusMeta.key === 'completed';
+        const pctValue = isCompleted ? 100 : (Number.isFinite(Number(task.progress)) ? Number(task.progress) : 0);
+        const pctText = `${pctValue.toFixed(1)}%`;
         const thumbnailContent = renderThumbnailContent(task.thumbnail);
-        const isCompleted = task.status === '已完成';
-        const progressContent = isCompleted
-            ? `<div class="progress-bar-container"><div class="progress-bar" style="width: 100%;"></div></div><div class="progress-text"><span class="completed-badge">下載完成</span> (${task.progress.toFixed(1)}%)</div>`
-            : `<div class="progress-bar-container"><div class="progress-bar" style="width: ${task.progress}%;"></div></div><div class="progress-text">${esc(task.status)} (${task.progress.toFixed(1)}%)</div>`;
-        const itemClass = isNested ? 'queue-playlist-video-item' : 'queue-item';
+        const linkLabel = formatShortLinkLabel(task.url);
+        const durationBadge = task.duration ? `<span class="queue-thumb-badge">${esc(task.duration)}</span>` : '';
+        const qualityChip = task.quality ? `<span class="queue-chip">${esc(task.quality)}</span>` : '';
+        const formatChip = task.format ? `<span class="queue-chip">${esc(String(task.format).toUpperCase())}</span>` : '';
         const thumbClass = isNested ? 'queue-playlist-video-thumb' : 'queue-item-thumbnail';
+        const indexHtml = isNested ? `<span class="queue-playlist-video-index">${String(indexNumber).padStart(2, '0')}</span>` : '';
+
         return `
-            <div class="${thumbClass}">${thumbnailContent}</div>
+            ${indexHtml}
+            <div class="${thumbClass}">
+                ${thumbnailContent}
+                ${durationBadge}
+            </div>
             <div class="queue-item-info">
-                <div class="queue-item-title">${esc(task.title)}</div>
-                <div class="queue-item-meta">${esc(task.uploader)} · ${esc(task.duration)} · ${esc(task.quality)} · ${esc(task.format).toUpperCase()}</div>
-                <div class="queue-item-url">
-                    <a href="${esc(task.url)}" class="queue-item-link" data-url="${esc(task.url)}" title="${esc(task.url)}">${esc(displayUrl)}</a>
+                <div class="queue-item-title" title="${esc(task.title)}">${esc(task.title)}</div>
+                <div class="queue-item-meta">
+                    ${task.uploader ? `<span class="queue-item-uploader">${esc(task.uploader)}</span>` : ''}
+                    ${(qualityChip || formatChip) ? `<span class="queue-chip-group">${qualityChip}${formatChip}</span>` : ''}
+                    ${task.url ? `<a href="${esc(task.url)}" class="queue-item-link" data-url="${esc(task.url)}" title="${esc(task.url)}">${EXTERNAL_LINK_SVG}<span>${esc(linkLabel)}</span></a>` : ''}
                 </div>
-                ${progressContent}
+                <div class="queue-item-progress-row">
+                    <div class="progress-text">${renderStatusPill(statusMeta)}</div>
+                    <span class="queue-progress-pct">${pctText}</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div class="progress-bar" style="width: ${pctValue}%;"></div>
+                </div>
             </div>
             <div class="queue-item-actions">
-                <button class="queue-item-action-btn" onclick="openFileLocation(${task.id})" ${isCompleted ? '' : 'disabled'}>
-                    <img src="assets/folder.png" alt="開啟檔案位置">
+                <button type="button" class="queue-item-action-btn" title="開啟檔案位置" aria-label="開啟檔案位置" onclick="openFileLocation(${task.id})" ${isCompleted ? '' : 'disabled'}>
+                    ${FOLDER_ICON_SVG}
                 </button>
             </div>
         `;
@@ -169,49 +241,63 @@ function renderQueue() {
         }
     }
 
-    groups.forEach((group, groupIndex) => {
+    groups.forEach((group) => {
         if (group.single) {
             const task = group.single;
+            const statusMeta = getStatusMeta(task.status);
             const itemDiv = document.createElement('div');
-            itemDiv.classList.add('queue-item');
+            itemDiv.classList.add('queue-item', `status-${statusMeta.key}`);
             itemDiv.setAttribute('data-task-id', task.id);
-            const isCompleted = task.status === '已完成';
-            if (isCompleted) itemDiv.classList.add('completed');
-            itemDiv.innerHTML = renderOneTask(task, false);
+            if (statusMeta.key === 'completed') itemDiv.classList.add('completed');
+            itemDiv.innerHTML = renderOneTask(task, false, 0);
             queueList.appendChild(itemDiv);
             attachLinkHandler(itemDiv);
         } else {
             const cardId = 'playlist-card-' + group.id;
             const cardDiv = document.createElement('div');
-            cardDiv.className = 'queue-playlist-card';
+            const isCollapsed = Boolean(collapsedState[group.id]);
+            const completedCount = group.tasks.filter(t => t.status === '已完成').length;
+            const allDone = group.tasks.length > 0 && completedCount === group.tasks.length;
+            const hasCompletedTask = completedCount > 0;
+            cardDiv.className = `queue-playlist-card${allDone ? ' completed status-completed' : ''}${isCollapsed ? ' is-collapsed' : ''}`;
             cardDiv.setAttribute('data-playlist-id', group.id);
-            const allDone = group.tasks.every(t => t.status === '已完成');
-            const hasCompletedTask = group.tasks.some(t => t.status === '已完成');
-            if (allDone) cardDiv.classList.add('completed');
-            const totalProgress = group.tasks.length ? (group.tasks.reduce((s, t) => s + (t.progress || 0), 0) / group.tasks.length) : 0;
+            const totalProgress = group.tasks.length ? (group.tasks.reduce((s, t) => s + (Number(t.progress) || 0), 0) / group.tasks.length) : 0;
             const playlistUrl = group.url || group.tasks[0]?.playlistUrl || '';
             const playlistUploader = group.uploader || group.tasks[0]?.playlistUploader || '未知作者';
             const playlistThumb = group.thumbnail || group.tasks[0]?.playlistThumbnail || group.tasks[0]?.thumbnail || '';
-            const playlistDisplayUrl = playlistUrl.length > 50 ? playlistUrl.substring(0, 47) + '...' : playlistUrl;
+            const playlistLinkLabel = formatShortLinkLabel(playlistUrl);
             const playlistThumbContent = renderThumbnailContent(playlistThumb);
+
             cardDiv.innerHTML = `
-                <div class="queue-playlist-card-header" onclick="togglePlaylistCard('${cardId}')" role="button" tabindex="0" aria-expanded="true">
+                <div class="queue-playlist-card-header" onclick="togglePlaylistCard('${cardId}')" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
                     <div class="queue-playlist-card-header-main">
-                        <div class="queue-item-thumbnail">${playlistThumbContent}</div>
+                        <div class="queue-playlist-thumb-wrap">
+                            <div class="queue-item-thumbnail">
+                                ${playlistThumbContent}
+                                <span class="queue-thumb-badge">${group.tasks.length} 部影片</span>
+                            </div>
+                        </div>
                         <div class="queue-item-info">
-                            <div class="queue-item-title">${esc(group.title)}</div>
-                            <div class="queue-item-meta">${esc(playlistUploader)} · ${group.tasks.length} 部影片</div>
-                            ${playlistUrl ? `<div class="queue-item-url"><a href="${esc(playlistUrl)}" class="queue-item-link" data-url="${esc(playlistUrl)}" title="${esc(playlistUrl)}">${esc(playlistDisplayUrl)}</a></div>` : ''}
+                            <div class="queue-playlist-title-row">
+                                <span class="queue-playlist-badge">播放清單</span>
+                                <div class="queue-item-title" title="${esc(group.title)}">${esc(group.title)}</div>
+                            </div>
+                            <div class="queue-item-meta">
+                                <span class="queue-item-uploader">${esc(playlistUploader)}</span>
+                                ${playlistUrl ? `<a href="${esc(playlistUrl)}" class="queue-item-link" data-url="${esc(playlistUrl)}" title="${esc(playlistUrl)}">${EXTERNAL_LINK_SVG}<span>${esc(playlistLinkLabel)}</span></a>` : ''}
+                            </div>
                         </div>
-                        <div class="queue-item-actions">
-                            <button class="queue-item-action-btn" onclick="event.stopPropagation(); openPlaylistFileLocation('${group.id}')" ${hasCompletedTask ? '' : 'disabled'}>
-                                <img src="assets/folder.png" alt="開啟檔案位置">
+                        <div class="queue-playlist-header-controls">
+                            <button type="button" class="queue-item-action-btn" title="開啟檔案位置" aria-label="開啟檔案位置" onclick="event.stopPropagation(); openPlaylistFileLocation('${group.id}')" ${hasCompletedTask ? '' : 'disabled'}>
+                                ${FOLDER_ICON_SVG}
                             </button>
+                            <span class="queue-playlist-card-chevron${isCollapsed ? ' is-collapsed' : ''}" id="${cardId}-chevron" aria-hidden="true">
+                                ${CHEVRON_ICON_SVG}
+                            </span>
                         </div>
-                        <span class="queue-playlist-card-chevron" id="${cardId}-chevron" style="transform: rotate(0deg);">▲</span>
                     </div>
                     <div class="queue-playlist-card-total-progress" id="${cardId}-total">
-                        <span class="queue-playlist-badge">播放清單</span>
+                        <span class="queue-playlist-count-label" id="${cardId}-count">已完成 ${completedCount} / ${group.tasks.length}</span>
                         <div class="queue-playlist-total-bar-wrap">
                             <div class="progress-bar-container">
                                 <div class="progress-bar" style="width: ${totalProgress}%;"></div>
@@ -220,10 +306,11 @@ function renderQueue() {
                         <span class="queue-playlist-total-pct">${totalProgress.toFixed(1)}%</span>
                     </div>
                 </div>
-                <div class="queue-playlist-card-body" id="${cardId}-body">
-                    ${group.tasks.map(t => {
-                        const isCompleted = t.status === '已完成';
-                        return `<div class="queue-playlist-video-item ${isCompleted ? 'completed' : ''}" data-task-id="${t.id}">${renderOneTask(t, true)}</div>`;
+                <div class="queue-playlist-card-body${isCollapsed ? ' queue-playlist-card-body-collapsed' : ''}" id="${cardId}-body">
+                    ${group.tasks.map((t, idx) => {
+                        const statusMeta = getStatusMeta(t.status);
+                        const isCompleted = statusMeta.key === 'completed';
+                        return `<div class="queue-playlist-video-item status-${statusMeta.key}${isCompleted ? ' completed' : ''}" data-task-id="${t.id}">${renderOneTask(t, true, idx + 1)}</div>`;
                     }).join('')}
                 </div>
             `;
@@ -231,23 +318,11 @@ function renderQueue() {
             const headerMainEl = cardDiv.querySelector('.queue-playlist-card-header-main');
             if (headerMainEl) attachLinkHandler(headerMainEl);
             const bodyEl = cardDiv.querySelector('.queue-playlist-card-body');
-            const chevronEl = cardDiv.querySelector('.queue-playlist-card-chevron');
             if (bodyEl) {
                 bodyEl.querySelectorAll('.queue-playlist-video-item').forEach((row) => {
                     attachLinkHandler(row);
                 });
             }
-            // Restore collapse state
-            if (collapsedState[group.id]) {
-                bodyEl.classList.add('queue-playlist-card-body-collapsed');
-                if (chevronEl) chevronEl.textContent = '▶';
-            }
-        }
-
-        if (groupIndex < groups.length - 1) {
-            const separatorDiv = document.createElement('div');
-            separatorDiv.classList.add('queue-separator');
-            queueList.appendChild(separatorDiv);
         }
     });
 
@@ -264,15 +339,16 @@ function togglePlaylistCard(cardId) {
     const body = document.getElementById(cardId + '-body');
     const chevron = document.getElementById(cardId + '-chevron');
     if (!body || !chevron) return;
-    
-    // Extract playlist ID from cardId
+
     const playlistId = cardId.replace('playlist-card-', '');
+    const card = body.closest('.queue-playlist-card');
+    const header = card ? card.querySelector('.queue-playlist-card-header') : null;
     const isCollapsed = body.classList.toggle('queue-playlist-card-body-collapsed');
     collapsedState[playlistId] = isCollapsed;
-    
-    // Expand: arrow up; Collapse: arrow down with rotation animation
-    chevron.textContent = '▲';
-    chevron.style.transform = isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+
+    chevron.classList.toggle('is-collapsed', isCollapsed);
+    if (card) card.classList.toggle('is-collapsed', isCollapsed);
+    if (header) header.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
 }
 
 /**
@@ -313,63 +389,70 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
     if (filePath) task.filePath = filePath;
     updateQueueSummary();
 
+    const s = typeof status === 'string' && status.trim() ? status.trim() : '等待中';
+    let statusKey = 'waiting';
+    if (isCompleted) statusKey = 'completed';
+    else if (s === '等待中') statusKey = 'waiting';
+    else if (s.startsWith('下載中') || s.includes('合併中') || s.includes('轉碼中')) statusKey = 'downloading';
+    else statusKey = 'failed';
+
     // 尋找 DOM 中對應此任務的元素
     const itemDiv = document.querySelector(`[data-task-id="${task.id}"]`);
     if (itemDiv) {
         const progressBar = itemDiv.querySelector('.progress-bar');
         const progressText = itemDiv.querySelector('.progress-text');
+        const progressPct = itemDiv.querySelector('.queue-progress-pct');
         const openFolderBtn = itemDiv.querySelector('.queue-item-action-btn');
+
+        itemDiv.classList.remove('status-completed', 'status-downloading', 'status-waiting', 'status-failed', 'completed');
+        itemDiv.classList.add(`status-${statusKey}`);
+        if (isCompleted) itemDiv.classList.add('completed');
 
         if (progressBar) {
             progressBar.style.width = `${mergedProgress}%`;
         }
-
-        if (isCompleted) {
-            itemDiv.classList.add('completed');
-            if (progressText) {
-                progressText.innerHTML = '<span class="completed-badge">下載完成</span> (100.0%)';
+        if (progressPct) {
+            progressPct.textContent = `${mergedProgress.toFixed(1)}%`;
+        }
+        if (progressText) {
+            if (isCompleted) {
+                progressText.innerHTML = `<span class="queue-status-pill is-completed"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>已完成</span></span>`;
+            } else {
+                progressText.innerHTML = `<span class="queue-status-pill is-${statusKey}"><span class="queue-status-dot" aria-hidden="true"></span><span>${escapeHtml(s)}</span></span>`;
             }
-            if (openFolderBtn) {
-                openFolderBtn.disabled = false;
-                openFolderBtn.style.opacity = '1';
-                openFolderBtn.style.cursor = 'pointer';
-            }
-        } else {
-            itemDiv.classList.remove('completed');
-            if (progressText) {
-                const pct = mergedProgress.toFixed(1);
-                progressText.textContent = `${status} (${pct}%)`;
-            }
-            if (openFolderBtn) {
-                openFolderBtn.disabled = true;
-                openFolderBtn.style.opacity = '0.5';
-                openFolderBtn.style.cursor = 'not-allowed';
-            }
+        }
+        if (openFolderBtn) {
+            openFolderBtn.disabled = !isCompleted;
+            openFolderBtn.style.opacity = '';
+            openFolderBtn.style.cursor = '';
         }
 
         // 若屬於播放清單，同步更新該播放清單卡片的總體進度條及狀態
         if (task.playlistGroupId) {
             const playlistTasks = downloadQueue.filter(t => String(t.playlistGroupId) === String(task.playlistGroupId));
+            const completedCount = playlistTasks.filter(t => t.status === '已完成').length;
             const totalProgress = playlistTasks.length
                 ? (playlistTasks.reduce((s, t) => s + (Number(t.progress) || 0), 0) / playlistTasks.length)
                 : 0;
-            const allDone = playlistTasks.length > 0 && playlistTasks.every(t => t.status === '已完成');
-            const hasAnyDone = playlistTasks.some(t => t.status === '已完成');
+            const allDone = playlistTasks.length > 0 && completedCount === playlistTasks.length;
+            const hasAnyDone = completedCount > 0;
 
             const cardId = 'playlist-card-' + task.playlistGroupId;
             const cardEl = document.querySelector(`[data-playlist-id="${task.playlistGroupId}"]`) || document.getElementById(cardId);
             if (cardEl) {
-                if (allDone) {
-                    cardEl.classList.add('completed');
-                } else {
-                    cardEl.classList.remove('completed');
-                }
+                cardEl.classList.toggle('completed', allDone);
+                cardEl.classList.toggle('status-completed', allDone);
                 const plFolderBtn = cardEl.querySelector('.queue-playlist-card-header .queue-item-action-btn');
                 if (plFolderBtn) {
                     plFolderBtn.disabled = !hasAnyDone;
-                    plFolderBtn.style.opacity = hasAnyDone ? '1' : '0.5';
-                    plFolderBtn.style.cursor = hasAnyDone ? 'pointer' : 'not-allowed';
+                    plFolderBtn.style.opacity = '';
+                    plFolderBtn.style.cursor = '';
                 }
+            }
+
+            const countEl = document.getElementById(cardId + '-count');
+            if (countEl) {
+                countEl.textContent = `已完成 ${completedCount} / ${playlistTasks.length}`;
             }
 
             const totalWrap = document.getElementById(cardId + '-total');

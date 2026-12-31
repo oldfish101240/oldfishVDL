@@ -30,13 +30,13 @@ from scripts.config.settings import SettingsManager
 def _resolve_html_theme_attrs(settings):
     """依設定解析 data-theme（不含 system 動態解析，僅啟動 FOUC 用）。"""
     mode = settings.get('themeMode', 'dark') or 'dark'
-    accent = settings.get('themeAccent', 'blue') or 'blue'
+    accent = settings.get('themeAccent', 'green') or 'green'
     valid_modes = ('dark', 'system')
     valid_accents = ('green', 'blue', 'purple', 'orange')
     if mode not in valid_modes:
         mode = 'dark'
     if accent not in valid_accents:
-        accent = 'blue'
+        accent = 'green'
     resolved = 'dark'
     if mode == 'system':
         resolved = 'dark'
@@ -165,7 +165,7 @@ class MainWindow(QMainWindow):
                 blank_color = '#e8e8e8' if resolved == 'light' else '#181a20'
             except Exception as e:
                 main_window_console(f"讀取主題設定失敗，使用預設: {e}", level=LogLevel.WARNING)
-                resolved, accent, theme_mode = 'dark', 'blue', 'dark'
+                resolved, accent, theme_mode = 'dark', 'green', 'dark'
                 blank_color = '#181a20'
             self._startup_cover.setStyleSheet(f"background-color: {blank_color};")
             self.web_view.page().setBackgroundColor(QColor(blank_color))

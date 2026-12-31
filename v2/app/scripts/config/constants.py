@@ -5,9 +5,9 @@
 """
 
 # 應用程式資訊
-APP_NAME = "oldfish影片下載器"
-APP_VERSION = "2.1.0-Release"
-APP_VERSION_HOME = "2.2.0-Release - 2026.05.10"
+APP_NAME = "oldfishVDL"
+APP_VERSION = "3.0.0-Release"
+APP_VERSION_HOME = "3.0.0.0-Release - 2027.01.01"
 
 # Console 日誌預設等級（建議正式使用 WARNING：只顯示必要警告/錯誤）
 # 可選："DEBUG" / "INFO" / "WARNING" / "ERROR"
