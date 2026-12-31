@@ -51,6 +51,13 @@ from scripts.utils.version_utils import compare_versions
 from scripts.config.settings import SettingsManager
 from .video_info import extract_video_info, is_playlist_url, extract_playlist_info, get_video_qualities_and_formats
 from .downloader import Downloader, DownloadScheduler
+from .duplicate_checker import (
+    DownloadHistoryStore,
+    compute_next_copy_suffix,
+    inspect_playlist_duplicates,
+    media_category,
+    normalize_ext,
+)
 from scripts.services.progress_dispatcher import ProgressDispatcher
 
 
@@ -139,6 +146,7 @@ class Api(QObject):
         self.task_download_paths = {}  # 追蹤每個任務的下載路徑
         self.task_formats = {}  # 追蹤每個任務的格式（用於避免同名文件不同格式時抓錯狀態）
         self.task_urls = {}  # 追蹤每個任務的 URL（用於檢查同名影片）
+        self.task_meta = {}  # 追蹤任務中繼資料（標題、畫質、播放清單名稱）供下載紀錄使用
         self.task_playlist_groups = {}  # 追蹤每個任務的播放清單群組ID（task_id -> playlistGroupId）
         self.playlist_titles = {}  # 播放清單群組ID -> 播放清單名稱
         self.playlist_notified = set()  # 追蹤已發送完成通知的播放清單群組ID
@@ -154,6 +162,7 @@ class Api(QObject):
         
         # 初始化組件
         self.settings_manager = SettingsManager(root_dir)
+        self.history_store = DownloadHistoryStore(os.path.join(root_dir, 'state'))
         self.downloader = Downloader(
             root_dir,
             progress_callback=self._download_progress_hook,
@@ -739,6 +748,22 @@ class Api(QObject):
                     with self._lock:
                         self.task_download_paths[str(task_id)] = file_path
                     download_console(f"任務 {task_id} 最終檔案路徑已記錄: {file_path}")
+                    # 寫入本地下載紀錄（僅記檔名與中繼資料，方便未來精準偵測重複）
+                    if hasattr(self, 'history_store') and self.history_store is not None:
+                        try:
+                            with self._lock:
+                                meta = dict(getattr(self, 'task_meta', {}).get(str(task_id), {}))
+                                task_fmt = self.task_formats.get(str(task_id), '')
+                            self.history_store.record(
+                                url=url,
+                                file_path=file_path,
+                                format_type=meta.get('format') or task_fmt,
+                                quality=meta.get('quality', ''),
+                                title=meta.get('title', ''),
+                                playlist_title=meta.get('playlist_title', ''),
+                            )
+                        except Exception as hist_err:
+                            download_console(f"寫入下載紀錄失敗(task_id={task_id}): {hist_err}", level=LogLevel.WARNING)
                 
                 # 與舊版一致，將最終檔案路徑傳給前端以啟用「開啟資料夾」按鈕
                 safe_file = (file_path or '').replace('\\', '/')
@@ -999,181 +1024,53 @@ class Api(QObject):
     
     @Slot(str, result=str)
     def check_playlist_folder_exists(self, playlist_data_json):
-        """檢查播放清單資料夾是否存在，並檢測重複的影片檔案（使用現有標題推算檔名，避免大量網路請求）
-        
-        返回 JSON 字串：
-        {
-            "folderExists": bool,
-            "duplicates": [
-                {"url": str, "title": str, "filePath": str, "quality": str, "format": str},
-                ...
-            ]
-        }
-        """
+        """多方比對播放清單影片是否已下載（檔名、檔案詳細資料、本地下載紀錄）。"""
         try:
             payload = json.loads(playlist_data_json or '{}')
             playlist_title = payload.get('playlistTitle') or payload.get('playlist_title') or '播放清單'
             videos = payload.get('videos') or []
 
             if not isinstance(videos, list) or len(videos) == 0:
-                return json.dumps({"folderExists": False, "duplicates": []}, ensure_ascii=False)
+                return json.dumps({
+                    "folderExists": False,
+                    "playlistFolder": "",
+                    "totalCount": 0,
+                    "duplicateCount": 0,
+                    "newCount": 0,
+                    "allDownloaded": False,
+                    "duplicates": [],
+                }, ensure_ascii=False)
 
-            # 獲取下載路徑與設定
             settings = self.settings_manager.load_settings()
             add_resolution = settings.get('addResolutionToFilename', False)
             base_dir = get_download_path(self.root_dir, self.settings_manager)
             subfolder = _sanitize_folder_name(playlist_title)
             playlist_folder = safe_path_join(base_dir, subfolder)
 
-            # 檢查資料夾是否存在
-            folder_exists = os.path.isdir(playlist_folder)
-            duplicates = []
-
-            if folder_exists:
-                download_console(f"播放清單資料夾已存在: {playlist_folder}", level=LogLevel.INFO)
-                video_exts = {'mp4', 'mkv', 'webm', 'flv', 'avi', 'mov'}
-                audio_exts = {'mp3', 'aac', 'flac', 'wav', 'm4a', 'ogg', 'opus'}
-
-                # 先建立資料夾檔案索引，避免每部影片都重複掃描
-                folder_files = []
-                try:
-                    for name in os.listdir(playlist_folder):
-                        full_path = os.path.join(playlist_folder, name)
-                        if os.path.isfile(full_path):
-                            stem, ext = os.path.splitext(name)
-                            folder_files.append({
-                                "name": name,
-                                "stem": stem,
-                                "ext": ext.lower().lstrip('.'),
-                                "path": full_path,
-                            })
-                except OSError:
-                    folder_files = []
-
-                def _normalize_stem_for_match(stem_text):
-                    s = str(stem_text or '')
-                    # 移除常見解析度/音訊碼率後綴（例如 _1080p / _320kbps）
-                    s = re.sub(r'[_\-\s]*(\d{3,4})p$', '', s, flags=re.IGNORECASE)
-                    s = re.sub(r'[_\-\s]*(\d{2,4})kbps$', '', s, flags=re.IGNORECASE)
-                    # 僅保留中英數，降低符號差異造成漏判
-                    s = re.sub(r'[^0-9a-zA-Z\u4e00-\u9fff]+', '', s).lower()
-                    return s
-
-                for video in videos:
-                    url = (video.get('url') or '').strip()
-                    quality = video.get('quality', '1080p')
-                    format_type = video.get('format', 'mp4')
-                    title = video.get('title', '未知影片')
-
-                    if not url:
-                        continue
-
-                    try:
-                        # 規範化格式與副檔名
-                        fmt = (format_type or '').strip().lower()
-                        if fmt in ('mp3', 'aac', 'flac', 'wav', 'audio'):
-                            normalized_format = '音訊'
-                            # 若原始格式為常見音訊格式就直接使用，否則預設 mp3
-                            ext = fmt if fmt in ('mp3', 'aac', 'flac', 'wav') else 'mp3'
-                        else:
-                            normalized_format = '影片'
-                            # 若原始格式為影片常見格式就直接使用，否則預設 mp4
-                            ext = fmt if fmt in ('mp4', 'mkv', 'webm') else 'mp4'
-
-                        # 依畫質字串抓出數字（例如 1080p -> 1080）
-                        q = (quality or '').strip()
-                        import re as re_module
-                        m = re_module.search(r"(\d+)", q)
-                        qnum = m.group(1) if m else ('320' if normalized_format == '音訊' else '1080')
-
-                        # 使用前端傳來的標題推算實際檔名（套用與下載時相同的非法字元過濾）
-                        safe_title = re.sub(r'[<>:"/\\|?*]', '', str(title) or '')
-                        if not safe_title:
-                            safe_title = '無標題影片'
-
-                        possible_files = []
-                        if normalized_format == '音訊':
-                            # mp3 等音訊：不論 add_resolution 設定，都檢查兩種檔名（下載時可能不同設定）
-                            possible_files.append(f"{safe_title}.{ext}")
-                            possible_files.append(f"{safe_title}_{qnum}kbps.{ext}")
-                        elif add_resolution:
-                            possible_files.append(f"{safe_title}_{qnum}p.{ext}")
-                        else:
-                            possible_files.append(f"{safe_title}.{ext}")
-
-                        existing_file = None
-                        for filename in possible_files:
-                            file_path = os.path.join(playlist_folder, filename)
-                            if os.path.exists(file_path):
-                                existing_file = file_path
-                                break
-
-                        # 精確未命中時，做正規化匹配，避免副檔名/後綴差異造成漏判
-                        if not existing_file and safe_title:
-                            safe_title_norm = _normalize_stem_for_match(safe_title)
-                            if safe_title_norm:
-                                if normalized_format == '音訊':
-                                    candidate_exts = audio_exts
-                                else:
-                                    candidate_exts = video_exts
-
-                                for f in folder_files:
-                                    if f.get('ext') not in candidate_exts:
-                                        continue
-                                    stem_norm = _normalize_stem_for_match(f.get('stem', ''))
-                                    if not stem_norm:
-                                        continue
-                                    # 支援同名、加後綴、或少量前綴（例如序號）情境
-                                    if (
-                                        stem_norm == safe_title_norm
-                                        or stem_norm.startswith(safe_title_norm)
-                                        or safe_title_norm.startswith(stem_norm)
-                                    ):
-                                        existing_file = f.get('path')
-                                        break
-
-                        if existing_file:
-                            # 根據實際檔名修正顯示用畫質資訊，讓提示內容更精確
-                            display_quality = quality
-                            try:
-                                base_name = os.path.basename(existing_file)
-                                if normalized_format == '音訊':
-                                    # 嘗試從檔名解析出 xxxxkbps
-                                    m2 = re_module.search(r'_(\d+)kbps', base_name, re.IGNORECASE)
-                                    if m2:
-                                        display_quality = f"{m2.group(1)}kbps"
-                                    else:
-                                        display_quality = f"{qnum}kbps"
-                                else:
-                                    # 影片：顯示為 xxxxp
-                                    m2 = re_module.search(r'(\d+)', base_name)
-                                    if m2:
-                                        display_quality = f"{m2.group(1)}p"
-                                    elif qnum:
-                                        display_quality = f"{qnum}p"
-                            except Exception:
-                                # 解析失敗時維持原本的 quality 顯示
-                                pass
-
-                            duplicates.append({
-                                "url": url,
-                                "title": title,
-                                "filePath": existing_file,
-                                "quality": display_quality,
-                                "format": format_type
-                            })
-                    except Exception as e:
-                        download_console(f"檢查影片重複時出錯 (url={url}): {e}", level=LogLevel.WARNING)
-                        continue
-
-            result = {
-                "folderExists": folder_exists,
-                "duplicates": duplicates,
-            }
+            history_store = getattr(self, 'history_store', None)
+            result = inspect_playlist_duplicates(
+                videos,
+                playlist_folder,
+                add_resolution=add_resolution,
+                history_store=history_store,
+            )
+            if result.get('duplicateCount', 0) > 0:
+                download_console(
+                    f"播放清單偵測到 {result['duplicateCount']}/{result['totalCount']} 部已下載影片 ({playlist_folder})",
+                    level=LogLevel.INFO,
+                )
             return json.dumps(result, ensure_ascii=False)
         except Exception as e:
             download_console(f"檢查播放清單資料夾時出錯: {e}", level=LogLevel.ERROR)
-            return json.dumps({"folderExists": False, "duplicates": []}, ensure_ascii=False)
+            return json.dumps({
+                "folderExists": False,
+                "playlistFolder": "",
+                "totalCount": 0,
+                "duplicateCount": 0,
+                "newCount": 0,
+                "allDownloaded": False,
+                "duplicates": [],
+            }, ensure_ascii=False)
     
     @Slot(str, result=str)
     def delete_existing_files(self, file_paths_json):
@@ -1394,7 +1291,10 @@ class Api(QObject):
                 task_id = int(raw_id) if raw_id is not None else idx
                 quality = item.get('quality', '1080p')
                 format_type = item.get('format', 'mp4')
-                prepared_videos.append((task_id, url, quality, format_type))
+                title = item.get('title', '')
+                duplicate_action = str(item.get('duplicateAction') or 'normal').strip().lower()
+                existing_file = item.get('existingFile') or ''
+                prepared_videos.append((task_id, url, quality, format_type, title, duplicate_action, existing_file))
 
             group_key = str(playlist_group_id) if playlist_group_id else None
             if group_key and prepared_videos:
@@ -1402,12 +1302,22 @@ class Api(QObject):
                 with self._lock:
                     self.playlist_titles[group_key] = playlist_subfolder or '播放清單'
                     self.playlist_notified.discard(group_key)
-                    for task_id, _, _, _ in prepared_videos:
+                    for task_id, _, _, _, _, _, _ in prepared_videos:
                         self.task_playlist_groups[str(task_id)] = group_key
 
-            def run_one(tid, u, q, f, subfolder=None):
+            def run_one(tid, u, q, f, subfolder=None, title='', duplicate_action='normal', existing_file=''):
                 try:
-                    self._start_download_impl(int(tid), u, q, f, subfolder=subfolder)
+                    self._start_download_impl(
+                        int(tid),
+                        u,
+                        q,
+                        f,
+                        subfolder=subfolder,
+                        title=title,
+                        playlist_title=playlist_subfolder or '',
+                        duplicate_action=duplicate_action,
+                        existing_file=existing_file,
+                    )
                 except Exception as e:
                     download_console(f"批量下載啟動失敗(task_id={tid}): {e}", level=LogLevel.ERROR)
                     try:
@@ -1417,9 +1327,9 @@ class Api(QObject):
 
             subfolder = _sanitize_folder_name(playlist_subfolder) if playlist_subfolder else None
             started = 0
-            for task_id, url, quality, format_type in prepared_videos:
+            for task_id, url, quality, format_type, title, duplicate_action, existing_file in prepared_videos:
                 self._playlist_start_executor.submit(
-                    run_one, task_id, url, quality, format_type, subfolder
+                    run_one, task_id, url, quality, format_type, subfolder, title, duplicate_action, existing_file
                 )
                 started += 1
 
@@ -1461,8 +1371,8 @@ class Api(QObject):
         """開始下載（單一影片，使用預設路徑）"""
         return self._start_download_impl(task_id, url, quality, format_type, subfolder=None)
 
-    def _start_download_impl(self, task_id, url, quality, format_type, subfolder=None):
-        """內部實作：開始下載，可指定播放清單子資料夾"""
+    def _start_download_impl(self, task_id, url, quality, format_type, subfolder=None, title='', playlist_title='', duplicate_action='normal', existing_file=''):
+        """內部實作：開始下載，可指定播放清單子資料夾與重複處理模式（normal / overwrite / rename）"""
         try:
             download_console(f"[DBG] _start_download_impl 進入 task_id={task_id}", level=LogLevel.DEBUG)
             download_console(f"開始下載任務 {task_id}: {url}", level=LogLevel.INFO)
@@ -1537,43 +1447,75 @@ class Api(QObject):
                 self._safe_eval_js("window.updateDownloadProgress", task_id, 0, "等待同名影片下載完成", '', '', fmt)
                 return "已加入等待佇列（等待同名影片下載完成）"
 
-            # 檢查文件是否已存在（在背景線程執行，主線程僅短暫等待，避免 UI 卡死）
-            existing_file = None
-            try:
-                result = [None]
-                exception = [None]
+            # 處理明確指定的重複處理策略（overwrite / rename）
+            action = str(duplicate_action or 'normal').strip().lower()
+            filename_suffix = None
+            skip_exist_check = False
 
-                def check_file():
+            if action == 'overwrite':
+                skip_exist_check = True
+                if existing_file:
                     try:
-                        result[0] = self._check_file_exists(
-                            url, normalized_quality, normalized_format,
-                            resolved_download_dir, add_resolution, original_format=fmt
-                        )
-                    except Exception as e:
-                        exception[0] = e
+                        base_real = os.path.realpath(base_dir)
+                        cand_real = os.path.realpath(os.path.normpath(os.path.abspath(str(existing_file))))
+                        if cand_real.startswith(base_real) and os.path.isfile(cand_real):
+                            os.remove(cand_real)
+                            download_console(f"覆蓋模式已刪除舊檔: {cand_real}", level=LogLevel.INFO)
+                    except Exception as del_err:
+                        download_console(f"覆蓋模式刪除舊檔失敗（將直接覆寫）: {del_err}", level=LogLevel.WARNING)
+            elif action == 'rename':
+                skip_exist_check = True
+                cat = media_category(fmt)
+                ext_clean = normalize_ext(fmt)
+                filename_suffix = compute_next_copy_suffix(
+                    resolved_download_dir,
+                    title=title,
+                    existing_file=existing_file,
+                    cat=cat,
+                    ext=ext_clean,
+                    quality=quality,
+                    add_resolution=add_resolution,
+                )
+                download_console(f"另存新檔模式使用後綴: '{filename_suffix}'", level=LogLevel.INFO)
 
-                thread = threading.Thread(target=check_file, daemon=True)
-                thread.start()
-                download_console("[DBG] start_download 主線程即將 thread.join(3s)", level=LogLevel.DEBUG)
-                # 主線程最多等 3 秒，避免長期佔用導致「開啟資料夾」等操作無回應
-                thread.join(timeout=3)
-                download_console("[DBG] start_download 主線程 thread.join 已返回", level=LogLevel.DEBUG)
+            # 檢查文件是否已存在（在背景線程執行，主線程僅短暫等待，避免 UI 卡死）
+            detected_existing_file = None
+            if not skip_exist_check:
+                try:
+                    result = [None]
+                    exception = [None]
 
-                if thread.is_alive():
-                    download_console("文件存在檢查超時，跳過檢查", level=LogLevel.WARNING)
-                    existing_file = None
-                elif exception[0]:
-                    download_console(f"文件存在檢查出錯: {exception[0]}，跳過檢查", level=LogLevel.WARNING)
-                    existing_file = None
-                else:
-                    existing_file = result[0]
-            except Exception as e:
-                download_console(f"文件存在檢查失敗: {e}，跳過檢查", level=LogLevel.WARNING)
-                existing_file = None
-            
-            if existing_file:
+                    def check_file():
+                        try:
+                            result[0] = self._check_file_exists(
+                                url, normalized_quality, normalized_format,
+                                resolved_download_dir, add_resolution, original_format=fmt
+                            )
+                        except Exception as e:
+                            exception[0] = e
+
+                    thread = threading.Thread(target=check_file, daemon=True)
+                    thread.start()
+                    download_console("[DBG] start_download 主線程即將 thread.join(3s)", level=LogLevel.DEBUG)
+                    # 主線程最多等 3 秒，避免長期佔用導致「開啟資料夾」等操作無回應
+                    thread.join(timeout=3)
+                    download_console("[DBG] start_download 主線程 thread.join 已返回", level=LogLevel.DEBUG)
+
+                    if thread.is_alive():
+                        download_console("文件存在檢查超時，跳過檢查", level=LogLevel.WARNING)
+                        detected_existing_file = None
+                    elif exception[0]:
+                        download_console(f"文件存在檢查出錯: {exception[0]}，跳過檢查", level=LogLevel.WARNING)
+                        detected_existing_file = None
+                    else:
+                        detected_existing_file = result[0]
+                except Exception as e:
+                    download_console(f"文件存在檢查失敗: {e}，跳過檢查", level=LogLevel.WARNING)
+                    detected_existing_file = None
+
+            if detected_existing_file:
                 # 文件已存在，返回特殊狀態讓前端顯示確認對話框
-                download_console(f"發現已存在的文件: {existing_file}")
+                download_console(f"發現已存在的文件: {detected_existing_file}")
                 # 將信息存儲在臨時變量中，等待用戶確認
                 with self._lock:
                     if not hasattr(self, '_pending_downloads'):
@@ -1585,9 +1527,9 @@ class Api(QObject):
                         'original_format': fmt,  # 保留原始格式（如 mp3, mp4）
                         'downloads_dir': resolved_download_dir,
                         'add_resolution': add_resolution,
-                        'existing_file': existing_file
+                        'existing_file': detected_existing_file
                     }
-                return f"FILE_EXISTS:{existing_file}"
+                return f"FILE_EXISTS:{detected_existing_file}"
 
             # 記錄任務路徑與格式，並標記此 URL 為正在下載（單一鎖區塊，不長期佔用）
             download_console("[DBG] start_download 即將取得 _lock（記錄路徑）", level=LogLevel.DEBUG)
@@ -1595,6 +1537,13 @@ class Api(QObject):
                 self.task_download_paths[str(task_id)] = resolved_download_dir
                 self.task_formats[str(task_id)] = fmt
                 self.task_urls[str(task_id)] = url
+                if hasattr(self, 'task_meta'):
+                    self.task_meta[str(task_id)] = {
+                        'title': str(title or ''),
+                        'quality': str(quality or ''),
+                        'format': fmt,
+                        'playlist_title': str(playlist_title or ''),
+                    }
                 self.downloading_urls.add(url)
             download_console("[DBG] start_download 已釋放 _lock（記錄路徑）", level=LogLevel.DEBUG)
 
@@ -1610,6 +1559,7 @@ class Api(QObject):
                 downloads_dir=resolved_download_dir,
                 add_resolution_to_filename=add_resolution,
                 original_format=fmt,
+                filename_suffix=filename_suffix,
             )
             return "已加入下載佇列"
         except Exception as e:

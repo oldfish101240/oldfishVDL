@@ -31,7 +31,7 @@ class Downloader:
         self.active_downloads = {}
         self._lock = threading.Lock()
     
-    def start_download(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None):
+    def start_download(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         """開始下載"""
         def download_task():
             try:
@@ -43,6 +43,7 @@ class Downloader:
                     downloads_dir=downloads_dir,
                     add_resolution_to_filename=add_resolution_to_filename,
                     original_format=original_format,
+                    filename_suffix=filename_suffix,
                 )
                 if self.complete_callback:
                     self.complete_callback(task_id, url, file_path=final_path)
@@ -60,7 +61,7 @@ class Downloader:
         with self._lock:
             self.active_downloads[task_id] = thread
 
-    def download_once(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None):
+    def download_once(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         """同步執行一次下載（不自行開 thread；供排程器控制併發/重試）。\n\n        成功回傳最終檔案路徑（可能為 None）。失敗則 raise Exception。\n        """
         download_console(f"【任務{task_id}】開始下載: {url}", level=LogLevel.INFO)
 
@@ -118,7 +119,14 @@ class Downloader:
             download_console(f"格式驗證失敗（將繼續下載）: {e}")
 
         # 設定下載選項
-        ydl_opts = self._build_download_options(quality, format_type, downloads_dir, add_resolution_to_filename, original_format)
+        ydl_opts = self._build_download_options(
+            quality,
+            format_type,
+            downloads_dir,
+            add_resolution_to_filename,
+            original_format,
+            filename_suffix=filename_suffix,
+        )
 
         # 設定進度回調（注入 task_id，便於前端對應）
         last_filename = {'path': ''}
@@ -140,7 +148,7 @@ class Downloader:
         final_path = last_filename['path'] if last_filename.get('path') else None
         return final_path
     
-    def _build_download_options(self, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None):
+    def _build_download_options(self, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         """建構下載選項"""
         # 設定 FFMPEG 路徑（使用相對路徑）
         ffmpeg_path = safe_path_join(self.root_dir, "lib", "ffmpeg-7.1.1-essentials_build", "ffmpeg-7.1.1-essentials_build", "bin", "ffmpeg.exe")
@@ -176,16 +184,17 @@ class Downloader:
         # 根據設定決定檔名模板
         # 注意：不可在 outtmpl 中手動加入副檔名（如 .mp3/.mp4），否則 FFmpegExtractAudio 或 merge
         # 會再附加一次副檔名，導致檔名變成 [影片名].[mp3/mp4].[mp3/mp4]。應由 postprocessor 自動附加。
+        extra_suffix = str(filename_suffix or '')
         if add_resolution_to_filename:
             if fmt_type == "音訊":
                 # 音訊格式：標題_320kbps（副檔名由 FFmpegExtractAudio 自動附加）
-                outtmpl = os.path.join(target_dir, f'%(title)s_{qnum}kbps')
+                outtmpl = os.path.join(target_dir, f'%(title)s_{qnum}kbps{extra_suffix}')
             else:
                 # 影片格式：標題_1080p（副檔名由 merge 自動附加）
-                outtmpl = os.path.join(target_dir, f'%(title)s_%(height)sp')
+                outtmpl = os.path.join(target_dir, f'%(title)s_%(height)sp{extra_suffix}')
         else:
             # 標題（副檔名由 postprocessor 自動附加）
-            outtmpl = os.path.join(target_dir, '%(title)s')
+            outtmpl = os.path.join(target_dir, f'%(title)s{extra_suffix}')
 
         ydl_opts = {
             'outtmpl': outtmpl,
@@ -386,7 +395,7 @@ class DownloadScheduler:
             t.start()
             self._workers.append(t)
 
-    def submit(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None):
+    def submit(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         self._q.put({
             'task_id': int(task_id),
             'url': url,
@@ -395,6 +404,7 @@ class DownloadScheduler:
             'downloads_dir': downloads_dir,
             'add_resolution_to_filename': add_resolution_to_filename,
             'original_format': original_format,
+            'filename_suffix': filename_suffix,
         })
 
     def _emit_status(self, task_id, text):
@@ -421,6 +431,7 @@ class DownloadScheduler:
             downloads_dir = job.get('downloads_dir')
             add_resolution = job.get('add_resolution_to_filename', False)
             original_format = job.get('original_format')
+            filename_suffix = job.get('filename_suffix')
 
             last_err = None
             for attempt in range(1, self.retry_count + 1):
@@ -435,6 +446,7 @@ class DownloadScheduler:
                         downloads_dir=downloads_dir,
                         add_resolution_to_filename=add_resolution,
                         original_format=original_format,
+                        filename_suffix=filename_suffix,
                     )
                     if self.downloader.complete_callback:
                         self.downloader.complete_callback(task_id, url, file_path=final_path)

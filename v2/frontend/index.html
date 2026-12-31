@@ -105,16 +105,34 @@
     <div class="playlist-duplicate-overlay app-modal-overlay" id="playlist-duplicate-modal-bg" onclick="if(event.target===this) closePlaylistDuplicateModal();">
         <div class="playlist-duplicate-dialog app-modal-surface" role="dialog" aria-modal="true" aria-labelledby="playlist-duplicate-title">
             <div class="playlist-duplicate-head">
-                <h3 class="playlist-duplicate-title" id="playlist-duplicate-title">偵測到已下載內容</h3>
-                <button class="playlist-duplicate-close" onclick="closePlaylistDuplicateModal()">×</button>
+                <div class="playlist-duplicate-head-text">
+                    <div class="playlist-duplicate-status-badge" id="playlist-duplicate-status-badge">偵測到重複檔案</div>
+                    <h3 class="playlist-duplicate-title" id="playlist-duplicate-title">部分影片已經下載過</h3>
+                    <p class="playlist-duplicate-summary" id="playlist-duplicate-summary"></p>
+                </div>
+                <button type="button" class="playlist-duplicate-close" onclick="closePlaylistDuplicateModal()" aria-label="關閉視窗">×</button>
             </div>
-            <div class="playlist-duplicate-body">
-                <p class="playlist-duplicate-summary" id="playlist-duplicate-summary"></p>
-                <div class="playlist-duplicate-list" id="playlist-duplicate-list"></div>
+            <div class="playlist-duplicate-note" id="playlist-duplicate-note" hidden></div>
+            <div class="playlist-duplicate-list-panel" id="playlist-duplicate-list-panel" hidden>
+                <div class="playlist-duplicate-tools">
+                    <div class="playlist-duplicate-tools-left">
+                        <button type="button" class="playlist-duplicate-tool-btn" id="playlist-dup-all-skip">全部跳過</button>
+                        <button type="button" class="playlist-duplicate-tool-btn" id="playlist-dup-all-overwrite">全部覆蓋</button>
+                        <button type="button" class="playlist-duplicate-tool-btn" id="playlist-dup-all-rename">全部另存</button>
+                    </div>
+                    <span class="playlist-duplicate-count" id="playlist-duplicate-count"></span>
+                </div>
+                <div class="playlist-duplicate-body">
+                    <div class="playlist-duplicate-list" id="playlist-duplicate-list"></div>
+                </div>
             </div>
-            <div class="playlist-duplicate-footer">
-                <button class="playlist-duplicate-btn-secondary" onclick="closePlaylistDuplicateModal()">取消</button>
-                <button class="playlist-duplicate-btn-primary" id="playlist-duplicate-confirm-btn">繼續下載</button>
+            <div class="playlist-duplicate-foot">
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-ghost" id="playlist-duplicate-cancel-btn" onclick="closePlaylistDuplicateModal()">取消</button>
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-outline" id="playlist-duplicate-custom-btn">逐一決定</button>
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-secondary" id="playlist-duplicate-rename-btn">保留舊檔另存</button>
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-danger" id="playlist-duplicate-overwrite-btn">覆蓋重新下載</button>
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-primary" id="playlist-duplicate-skip-btn">只下載新影片</button>
+                <button type="button" class="playlist-duplicate-btn playlist-duplicate-btn-primary" id="playlist-duplicate-apply-btn" hidden>套用選擇</button>
             </div>
         </div>
     </div>
@@ -165,43 +183,46 @@
     <div class="playlist-modal-bg app-modal-overlay" id="playlist-modal-bg">
         <div class="playlist-modal app-modal-surface">
             <div class="playlist-modal-header">
-                <div>
+                <div class="playlist-modal-heading">
                     <div class="playlist-modal-title" id="playlist-modal-title">播放清單</div>
                     <div class="playlist-modal-subtitle" id="playlist-modal-subtitle">共 0 部影片</div>
                 </div>
-                <button class="playlist-modal-close" onclick="closePlaylistModal()">×</button>
+                <button class="playlist-modal-close" type="button" aria-label="關閉" onclick="closePlaylistModal()">×</button>
             </div>
             <div class="playlist-modal-toolbar">
                 <label class="playlist-toolbar-check">
                     <input type="checkbox" id="playlist-select-all" onchange="onPlaylistSelectAllChanged(this.checked)">
-                    全選
+                    <span>全選</span>
                 </label>
-                <label class="playlist-toolbar-check">
-                    <input type="checkbox" id="playlist-apply-highest-quality" onchange="onPlaylistApplyHighestQualityChanged(this.checked)">
-                    套用最高畫質/位元率
-                </label>
-                <div class="playlist-toolbar-select" id="playlist-global-format-card">
-                    <div class="playlist-toolbar-select-label">影片格式(一次套用至所有)</div>
-                    <div class="custom-select" id="playlist-global-format-select">
+                <div class="playlist-toolbar-divider"></div>
+                <div class="playlist-toolbar-group">
+                    <div class="playlist-segmented" id="playlist-global-mode-select" role="group" aria-label="下載類型">
+                        <button type="button" class="playlist-seg-btn active" data-mode="video" onclick="selectPlaylistGlobalMode('video')">影片</button>
+                        <button type="button" class="playlist-seg-btn" data-mode="audio" onclick="selectPlaylistGlobalMode('audio')">音訊</button>
+                        <button type="button" class="playlist-seg-btn" data-mode="individual" onclick="selectPlaylistGlobalMode('individual')">個別</button>
+                    </div>
+                    <div class="custom-select playlist-toolbar-format-select" id="playlist-global-format-select">
                         <div class="custom-select-header" onclick="togglePlaylistGlobalFormatSelect()">
-                            <span class="custom-select-text">-請選擇影片格式-</span>
+                            <span class="custom-select-text">MP4</span>
                             <div class="custom-select-arrow"></div>
                         </div>
-                        <div class="custom-select-options" id="playlist-global-format-options">
-                            <div class="custom-select-option" onclick="selectPlaylistGlobalFormatOption('')">-請選擇影片格式-</div>
-                            <div class="custom-select-option" onclick="selectPlaylistGlobalFormatOption('mp4')">影片(mp4)</div>
-                            <div class="custom-select-option" onclick="selectPlaylistGlobalFormatOption('mp3')">音訊(mp3)</div>
-                            <div class="custom-select-option" onclick="selectPlaylistGlobalFormatOption('individual')">個別選擇格式</div>
-                        </div>
+                        <div class="custom-select-options" id="playlist-global-format-options"></div>
                     </div>
                 </div>
+                <label class="playlist-toolbar-check playlist-toolbar-check--right">
+                    <input type="checkbox" id="playlist-apply-highest-quality" onchange="onPlaylistApplyHighestQualityChanged(this.checked)">
+                    <span>最高畫質/位元率</span>
+                </label>
             </div>
             <div class="playlist-modal-content" id="playlist-modal-content">
                 <!-- 播放清單影片列表將在這裡動態生成 -->
             </div>
             <div class="playlist-modal-footer">
                 <div class="playlist-selected-count" id="playlist-selected-count">已選擇 0 部影片</div>
-                <button class="playlist-download-btn" id="playlist-download-btn" onclick="startPlaylistDownload()" disabled>開始下載</button>
+                <div class="playlist-footer-actions">
+                    <button class="playlist-cancel-btn" type="button" onclick="closePlaylistModal()">取消</button>
+                    <button class="playlist-download-btn" type="button" id="playlist-download-btn" onclick="startPlaylistDownload()" disabled>開始下載</button>
+                </div>
             </div>
         </div>
     </div>

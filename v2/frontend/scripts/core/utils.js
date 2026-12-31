@@ -18,6 +18,20 @@ const AUDIO_QUALITIES = [
     {label: "128kbps", value: "128"}
 ];
 
+// Supported format lists (single source of truth for playlist & format UI)
+const VIDEO_FORMATS = [
+    {label: "MP4", value: "mp4"},
+    {label: "MKV", value: "mkv"},
+    {label: "WEBM", value: "webm"}
+];
+const AUDIO_FORMATS = [
+    {label: "MP3", value: "mp3"},
+    {label: "AAC", value: "aac"},
+    {label: "FLAC", value: "flac"},
+    {label: "WAV", value: "wav"}
+];
+const ALL_DOWNLOAD_FORMATS = [...VIDEO_FORMATS, ...AUDIO_FORMATS];
+
 // Dev command constants
 const DEV_RICK_URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const DEV_RICK_PLAYLIST_URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ';
