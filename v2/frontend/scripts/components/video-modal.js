@@ -176,8 +176,9 @@ function showVideoModal(url) {
             if (typeof hideLoading === 'function') hideLoading();
         };
         
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.start_get_video_info(url);
+        const backend = (typeof __getBackendApi === 'function') ? __getBackendApi() : (window.api || (window.pywebview && window.pywebview.api));
+        if (backend && backend.start_get_video_info) {
+            backend.start_get_video_info(url);
         }
     }, 0);
 }
@@ -186,50 +187,117 @@ function showVideoModal(url) {
  * Confirm download
  */
 function confirmDownload() {
-    if (!currentUrl) {
-        if (typeof showModal === 'function') showModal('錯誤', '沒有影片網址');
-        return;
-    }
-    
-    if (!currentQuality) {
-        if (typeof showModal === 'function') showModal('錯誤', '請選擇畫質');
-        return;
-    }
-    
-    if (!currentFormat) {
-        if (typeof showModal === 'function') showModal('錯誤', '請選擇格式');
-        return;
-    }
-    
-    const taskId = nextTaskId++;
-    const task = {
-        id: taskId,
-        url: currentUrl,
-        title: lastVideoInfo ? lastVideoInfo.title : '未知影片',
-        uploader: lastVideoInfo ? lastVideoInfo.uploader : '未知上傳者',
-        duration: lastVideoInfo ? lastVideoInfo.duration : '未知時長',
-        quality: currentQuality,
-        format: currentFormat,
-        thumbnail: lastVideoInfo ? lastVideoInfo.thumb : '',
-        status: '等待中',
-        progress: 0
-    };
-    
-    downloadQueue.push(task);
-    
-    if (typeof renderQueue === 'function') renderQueue();
-    
-    if (typeof closeVideoModal === 'function') closeVideoModal();
-    
-    // Call backend to start download
-    if (window.api && window.api.add_to_queue) {
-        window.api.add_to_queue(JSON.stringify(task))
-            .then(() => {
-                console.log(`Task ${taskId} added to queue`);
-            })
-            .catch(error => {
-                console.error(`Failed to add task ${taskId} to queue:`, error);
-            });
+    try {
+        let url = (currentUrl || '').trim();
+        if (!url) {
+            const homeInput = document.getElementById('video-url');
+            const queueInput = document.getElementById('queue-video-url');
+            url = (homeInput && homeInput.value ? homeInput.value.trim() : '') ||
+                  (queueInput && queueInput.value ? queueInput.value.trim() : '');
+        }
+
+        if (!url) {
+            if (typeof showModal === 'function') showModal('錯誤', '沒有影片網址');
+            return;
+        }
+        
+        if (!currentQuality) {
+            if (typeof showModal === 'function') showModal('錯誤', '請選擇畫質');
+            return;
+        }
+        
+        if (!currentFormat) {
+            if (typeof showModal === 'function') showModal('錯誤', '請選擇格式');
+            return;
+        }
+
+        const quality = currentQuality;
+        const format = currentFormat;
+        const info = lastVideoInfo;
+
+        if (typeof closeVideoModal === 'function') {
+            closeVideoModal();
+        }
+
+        const taskId = nextTaskId++;
+        const task = {
+            id: taskId,
+            url: url,
+            title: (info && info.title) ? info.title : '未知影片',
+            uploader: (info && info.uploader) ? info.uploader : '未知上傳者',
+            duration: (info && info.duration) ? info.duration : '未知時長',
+            quality: quality,
+            format: format,
+            thumbnail: (info && info.thumb) ? info.thumb : '',
+            status: '等待中',
+            progress: 0,
+            filePath: '',
+            eta: ''
+        };
+
+        downloadQueue.unshift(task);
+
+        // 清空輸入框
+        try {
+            const homeInput = document.getElementById('video-url');
+            if (homeInput) homeInput.value = '';
+        } catch (_) {}
+        try {
+            const queueInput = document.getElementById('queue-video-url');
+            if (queueInput) queueInput.value = '';
+        } catch (_) {}
+        currentUrl = '';
+
+        // 立即切換至佇列頁面（若已在佇列頁則直接重繪）
+        if (typeof activePageName !== 'undefined' && activePageName === 'queue') {
+            if (typeof renderQueue === 'function') renderQueue();
+        } else if (typeof showPage === 'function') {
+            showPage('queue');
+        } else if (typeof renderQueue === 'function') {
+            renderQueue();
+        }
+
+        // 通知後端開始下載
+        const backend = (typeof __getBackendApi === 'function') ? __getBackendApi() : (window.api || (window.pywebview && window.pywebview.api));
+        if (backend) {
+            if (typeof backend.start_download === 'function') {
+                backend.start_download(taskId, url, quality, format)
+                    .then(result => {
+                        console.log(`[confirmDownload] 任務 ${taskId} 啟動結果:`, result);
+                        if (result && result.startsWith('FILE_EXISTS:')) {
+                            const existingFile = result.substring('FILE_EXISTS:'.length);
+                            const fileName = existingFile.split(/[/\\]/).pop();
+                            window._pendingTaskId = taskId;
+                            if (typeof showConfirmModal === 'function') {
+                                showConfirmModal(
+                                    '檔案已存在',
+                                    '下載資料夾中已存在同名檔案：<br><strong>' + (typeof escapeHtml === 'function' ? escapeHtml(fileName) : fileName) + '</strong><br><br>是否要刪除舊檔案並重新下載？',
+                                    () => {
+                                        delete window._pendingTaskId;
+                                        const b2 = (typeof __getBackendApi === 'function') ? __getBackendApi() : (window.api || (window.pywebview && window.pywebview.api));
+                                        if (b2 && typeof b2.confirm_redownload === 'function') {
+                                            b2.confirm_redownload(taskId, true)
+                                                .then(r => console.log(`[confirm_redownload] 任務 ${taskId} 確認結果:`, r))
+                                                .catch(err => console.error(`[confirm_redownload] 任務 ${taskId} 失敗:`, err));
+                                        }
+                                    }
+                                );
+                            }
+                        }
+                    })
+                    .catch(error => {
+                        console.error(`[confirmDownload] 任務 ${taskId} 啟動失敗:`, error);
+                        if (typeof showModal === 'function') showModal('錯誤', '啟動下載任務時發生錯誤：' + error);
+                    });
+            } else if (typeof backend.add_to_queue === 'function') {
+                backend.add_to_queue(JSON.stringify(task))
+                    .then(result => console.log(`[confirmDownload] 任務 ${taskId} 加入佇列結果:`, result))
+                    .catch(error => console.error(`[confirmDownload] 任務 ${taskId} 加入佇列失敗:`, error));
+            }
+        }
+    } catch (e) {
+        console.error('[confirmDownload] 執行出錯:', e);
+        if (typeof showModal === 'function') showModal('錯誤', '下載確認時發生錯誤：' + e.message);
     }
 }
 

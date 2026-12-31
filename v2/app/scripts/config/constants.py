@@ -29,7 +29,7 @@ DEFAULT_SETTINGS = {
     'addResolutionToFilename': False,
     'customDownloadPath': '',
     'maxConcurrentDownloads': 3,
-    'playlistNotificationMode': 'complete',  # 'complete': 整個播放清單完成才通知, 'each': 每部影片完成就通知
+    'playlistNotificationMode': 'complete',
     'enableDevCommands': False,
     'hideDevCommandEnableWarning': False,
     'themeColor': '#3498db',  # 主題主色調（十六進位色碼）

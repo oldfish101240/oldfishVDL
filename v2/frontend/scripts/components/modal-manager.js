@@ -20,13 +20,17 @@ function openPopupOverlay(overlay) {
 /**
  * Close a popup overlay with animation
  */
-function closePopupOverlay(overlay) {
-    if (!overlay) return;
+function closePopupOverlay(overlay, onAfterClose = null) {
+    if (!overlay) {
+        if (typeof onAfterClose === 'function') onAfterClose();
+        return;
+    }
     overlay.classList.remove('show');
     const closeTimer = setTimeout(() => {
         if (!overlay.classList.contains('show')) overlay.style.display = 'none';
         popupCloseTimers.delete(overlay);
-    }, 180);
+        if (typeof onAfterClose === 'function') onAfterClose();
+    }, 100);
     popupCloseTimers.set(overlay, closeTimer);
 }
 
@@ -36,61 +40,105 @@ function closePopupOverlay(overlay) {
 function showModal(title, message, onConfirm = null) {
     const modalBg = document.getElementById('modal-bg');
     if (!modalBg) return;
-    
+
     const modalTitle = document.getElementById('modal-title');
     const modalMsg = document.getElementById('modal-msg');
-    const modalBtn = document.getElementById('modal-btn');
-    
+    const modalBtn = document.getElementById('modal-btn') || modalBg.querySelector('.modal-btn');
+
     if (modalTitle) modalTitle.textContent = title;
-    if (modalMsg) modalMsg.textContent = message;
-    
+    if (modalMsg) modalMsg.innerHTML = message;
+
     if (modalBtn) {
         modalBtn.onclick = function() {
-            closePopupOverlay(modalBg);
-            if (onConfirm) onConfirm();
+            closePopupOverlay(modalBg, () => {
+                if (typeof onConfirm === 'function') onConfirm();
+            });
         };
     }
-    
+
     openPopupOverlay(modalBg);
 }
 
 /**
- * Show a confirmation modal with yes/no buttons
+ * Cancel a pending duplicate-file download task if the user dismisses the confirm modal
+ */
+function cancelPendingDownloadTask() {
+    if (!window._pendingTaskId) return;
+    const taskId = window._pendingTaskId;
+    delete window._pendingTaskId;
+
+    if (typeof downloadQueue !== 'undefined' && Array.isArray(downloadQueue)) {
+        const taskIndex = downloadQueue.findIndex(task => task.id === taskId);
+        if (taskIndex !== -1) {
+            downloadQueue.splice(taskIndex, 1);
+            if (typeof renderQueue === 'function') renderQueue();
+        } else {
+            console.warn(`找不到任務 ${taskId}，可能已經被移除`);
+        }
+    }
+
+    const backend = typeof __getBackendApi === 'function'
+        ? __getBackendApi()
+        : (window.api || (window.pywebview && window.pywebview.api));
+    if (backend && typeof backend.confirm_redownload === 'function') {
+        backend.confirm_redownload(taskId, false).catch(error => {
+            console.error('取消下載時出錯:', error);
+        });
+    }
+}
+
+/**
+ * Show a confirmation modal with confirm/cancel buttons
  */
 function showConfirmModal(title, message, onConfirm, onCancel = null) {
-    const modalBg = document.getElementById('modal-bg');
-    if (!modalBg) return;
-    
-    const modalTitle = document.getElementById('modal-title');
-    const modalMsg = document.getElementById('modal-msg');
-    const modalButtons = document.getElementById('modal-buttons');
-    const modalBtnPrimary = document.getElementById('modal-btn-primary');
-    const modalBtnSecondary = document.getElementById('modal-btn-secondary');
-    const modalBtn = document.getElementById('modal-btn');
-    
-    if (modalTitle) modalTitle.textContent = title;
-    if (modalMsg) modalMsg.textContent = message;
-    
-    // Hide single button, show buttons container
-    if (modalBtn) modalBtn.style.display = 'none';
-    if (modalButtons) modalButtons.style.display = 'flex';
-    
-    if (modalBtnPrimary) {
-        modalBtnPrimary.onclick = function() {
-            closePopupOverlay(modalBg);
-            if (onConfirm) onConfirm();
-        };
-    }
-    
-    if (modalBtnSecondary) {
-        modalBtnSecondary.onclick = function() {
-            closePopupOverlay(modalBg);
-            if (onCancel) onCancel();
-        };
-    }
-    
-    openPopupOverlay(modalBg);
+    const modal = document.getElementById('confirm-modal-bg');
+    if (!modal) return;
+
+    const titleEl = document.getElementById('confirm-modal-title');
+    const msgEl = document.getElementById('confirm-modal-msg');
+
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.innerHTML = message;
+
+    window._confirmCallback = typeof onConfirm === 'function' ? onConfirm : null;
+    window._confirmCancelCallback = typeof onCancel === 'function' ? onCancel : null;
+
+    openPopupOverlay(modal);
 }
+
+/**
+ * Close the confirmation modal (and run cancel cleanup if dismissed without confirming)
+ */
+function closeConfirmModal(confirmed = false) {
+    const modal = document.getElementById('confirm-modal-bg');
+    if (!confirmed) {
+        cancelPendingDownloadTask();
+        if (typeof window._confirmCancelCallback === 'function') {
+            window._confirmCancelCallback();
+        }
+    }
+    closePopupOverlay(modal, () => {
+        window._confirmCallback = null;
+        window._confirmCancelCallback = null;
+    });
+}
+
+/**
+ * Confirm action from the confirmation modal
+ */
+function confirmAction() {
+    const cb = window._confirmCallback;
+    closeConfirmModal(true);
+    if (typeof cb === 'function') {
+        cb();
+    }
+}
+
+window.showModal = showModal;
+window.closeModal = closeModal;
+window.showConfirmModal = showConfirmModal;
+window.closeConfirmModal = closeConfirmModal;
+window.confirmAction = confirmAction;
 
 /**
  * Close the modal
@@ -120,7 +168,7 @@ function closePlaylistModal() {
  * Close the playlist duplicate modal
  */
 function closePlaylistDuplicateModal() {
-    const playlistDuplicateOverlay = document.getElementById('playlist-duplicate-overlay');
+    const playlistDuplicateOverlay = document.getElementById('playlist-duplicate-modal-bg') || document.getElementById('playlist-duplicate-overlay');
     if (playlistDuplicateOverlay) closePopupOverlay(playlistDuplicateOverlay);
 }
 
@@ -150,7 +198,11 @@ function initModalCloseButtons() {
     document.querySelectorAll('.app-modal-overlay').forEach(overlay => {
         overlay.addEventListener('click', function(e) {
             if (e.target === overlay) {
-                closePopupOverlay(overlay);
+                if (overlay.id === 'confirm-modal-bg') {
+                    closeConfirmModal();
+                } else {
+                    closePopupOverlay(overlay);
+                }
             }
         });
     });
@@ -159,7 +211,11 @@ function initModalCloseButtons() {
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
             document.querySelectorAll('.app-modal-overlay.show').forEach(overlay => {
-                closePopupOverlay(overlay);
+                if (overlay.id === 'confirm-modal-bg') {
+                    closeConfirmModal();
+                } else {
+                    closePopupOverlay(overlay);
+                }
             });
         }
     });

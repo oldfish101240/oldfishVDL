@@ -707,13 +707,20 @@ function startPlaylistDownload() {
         if (typeof showModal === 'function') showModal('錯誤', '請選擇至少一部影片');
         return;
     }
-    
-    closePlaylistModal();
-    
-    // Add each selected video to download queue
-    selectedVideos.forEach(video => {
+
+    const backend = (typeof __getBackendApi === 'function')
+        ? __getBackendApi()
+        : (window.api || (window.pywebview && window.pywebview.api));
+    if (!backend || typeof backend.start_batch_download !== 'function') {
+        if (typeof showModal === 'function') showModal('錯誤', '後端不支援播放清單批次下載');
+        return;
+    }
+
+    const playlistGroupId = `playlist-${Date.now()}-${nextTaskId}`;
+    const playlistTitle = currentPlaylistData?.playlist_title || '播放清單';
+    const tasks = selectedVideos.map(video => {
         const taskId = nextTaskId++;
-        const task = {
+        return {
             id: taskId,
             url: video.url,
             title: video.title,
@@ -724,33 +731,60 @@ function startPlaylistDownload() {
             thumbnail: video.thumb,
             status: '等待中',
             progress: 0,
-            playlistGroupId: currentPlaylistData?.playlist_id,
-            playlistUrl: currentPlaylistData?.playlist_url,
-            playlistTitle: currentPlaylistData?.playlist_title,
+            playlistGroupId,
+            playlistUrl: currentPlaylistData?.playlist_url || currentPlaylistData?.url || '',
+            playlistTitle,
             playlistUploader: currentPlaylistData?.playlist_uploader,
             playlistThumbnail: currentPlaylistData?.playlist_thumbnail
         };
-        
-        downloadQueue.push(task);
-        
-        // Call backend to start download
-        if (window.api && window.api.add_to_queue) {
-            window.api.add_to_queue(JSON.stringify(task))
-                .then(() => {
-                    console.log(`Task ${taskId} added to queue`);
-                })
-                .catch(error => {
-                    console.error(`Failed to add task ${taskId} to queue:`, error);
-                });
-        }
     });
-    
-    // Render queue
-    if (typeof renderQueue === 'function') renderQueue();
-    
-    // Show success message
-    if (typeof __ofShowToast === 'function') {
-        __ofShowToast('下載開始', `已將 ${selectedVideos.length} 部影片加入下載佇列`);
+
+    closePlaylistModal();
+    tasks.forEach(task => downloadQueue.push(task));
+
+    if (typeof activePageName !== 'undefined' && activePageName === 'queue') {
+        if (typeof renderQueue === 'function') renderQueue();
+    } else if (typeof showPage === 'function') {
+        showPage('queue');
+    } else if (typeof renderQueue === 'function') {
+        renderQueue();
+    }
+
+    const payload = JSON.stringify({
+        playlistTitle,
+        playlistGroupId,
+        videos: tasks.map(task => ({
+            id: task.id,
+            url: task.url,
+            quality: task.quality,
+            format: task.format
+        }))
+    });
+
+    const handleStartFailure = error => {
+        console.error('Failed to start playlist download:', error);
+        tasks.forEach(task => { task.status = '啟動失敗'; });
+        if (typeof activePageName !== 'undefined' && activePageName === 'queue' && typeof renderQueue === 'function') {
+            renderQueue();
+        }
+        if (typeof showModal === 'function') {
+            showModal('錯誤', '播放清單下載啟動失敗：' + (error && error.message ? error.message : String(error)));
+        }
+    };
+
+    try {
+        Promise.resolve(backend.start_batch_download(payload))
+            .then(result => {
+                if (typeof result === 'string' && result.indexOf('批量下載失敗') !== -1) {
+                    throw new Error(result);
+                }
+                if (typeof __ofShowToast === 'function') {
+                    __ofShowToast('下載開始', `已將 ${tasks.length} 部影片加入下載佇列`);
+                }
+            })
+            .catch(handleStartFailure);
+    } catch (error) {
+        handleStartFailure(error);
     }
 }
 

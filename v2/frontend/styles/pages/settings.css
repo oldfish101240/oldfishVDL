@@ -118,7 +118,7 @@
     background: var(--of-bg-elevated);
     color: var(--of-text-primary);
     font-size: 14px;
-    transition: border-color 0.2s ease;
+    transition: border-color 0.1s linear;
     box-sizing: border-box;
     overflow-x: auto;
     white-space: nowrap;
@@ -142,7 +142,7 @@
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.1s linear;
 }
 
 .settings-btn-secondary:hover {
@@ -177,7 +177,7 @@
     border: 2px solid var(--of-border);
     border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.1s linear;
     background: var(--of-bg-surface);
 }
 
@@ -210,7 +210,7 @@
     border: 2px solid var(--of-border);
     border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.1s linear;
     background: var(--of-bg-surface);
 }
 

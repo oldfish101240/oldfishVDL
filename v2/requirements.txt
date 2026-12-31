@@ -1,0 +1,22 @@
+# oldfishVDL v2 - Python Dependencies
+
+# --- 核心 UI 與視訊下載依賴 ---
+PySide6
+yt-dlp
+requests
+
+# --- yt-dlp 解碼與效能強化依賴 ---
+pycryptodomex
+mutagen
+Brotli
+websockets
+
+# --- Windows 系統整合與通知 ---
+pywin32; sys_platform == 'win32'
+plyer
+win10toast; sys_platform == 'win32'
+pythonnet; sys_platform == 'win32'
+
+# --- 替代 Webview / 本地伺服器依賴 ---
+pywebview
+bottle

@@ -9,6 +9,7 @@ import sys
 import json
 import threading
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import yt_dlp
 
 # 添加父目錄到路徑，以便導入其他模組
@@ -128,6 +129,7 @@ class Api(QObject):
         self.root_dir = root_dir
         self.download_threads = {}
         self.completed_tasks = set()
+        self.failed_tasks = set()
         self.settings_process = None
         # 保護 task_download_paths / task_formats / downloading_urls / pending_tasks_by_url 等。
         # 持鎖時僅做 dict/set 讀寫，不得呼叫 _safe_eval_js、_process_pending_tasks_for_url 或 thread.join，避免卡死主線程或死鎖。
@@ -170,6 +172,7 @@ class Api(QObject):
             retry_count=3,
             status_callback=self._scheduler_status_update,
         )
+        self._playlist_start_executor = ThreadPoolExecutor(max_workers=max(1, min(max_c, 10)))
         
         # 連接信號
         self.eval_js_requested.connect(self._on_eval_js_requested)
@@ -704,6 +707,8 @@ class Api(QObject):
                     download_console("[DBG] _notify_download_complete_safely 已完成過，return", level=LogLevel.DEBUG)
                     return
                 self.completed_tasks.add(task_id)
+                if error:
+                    self.failed_tasks.add(task_id)
             download_console("[DBG] _notify_download_complete_safely 已釋放 _lock(completed_tasks)", level=LogLevel.DEBUG)
 
             if error:
@@ -757,9 +762,8 @@ class Api(QObject):
             
             # 發送通知（根據播放清單通知設定決定時機）
             settings = self.settings_manager.load_settings()
-            if settings.get('enableNotifications', True):
+            if settings.get('enableNotifications', True) and not error:
                 should_notify = True
-                playlist_notify_mode = settings.get('playlistNotificationMode', 'complete')
                 
                 # 檢查是否為播放清單任務
                 with self._lock:
@@ -774,8 +778,8 @@ class Api(QObject):
                 if not video_title_display:
                     video_title_display = f"任務 {task_id}"
 
-                # 若是播放清單且模式為 complete，僅在整個播放清單完成時通知一次
-                if playlist_group_id and playlist_notify_mode == 'complete':
+                # 播放清單一律等全部影片成功後才通知。
+                if playlist_group_id:
                     with self._lock:
                         # 檢查是否已經發送過通知（避免重複）
                         if playlist_group_id in self.playlist_notified:
@@ -785,26 +789,30 @@ class Api(QObject):
                             # 找出同一個播放清單的所有任務
                             playlist_task_ids = [tid for tid, pgid in self.task_playlist_groups.items() if pgid == playlist_group_id]
                             # 檢查是否所有任務都已完成
-                            all_completed = all(int(tid) in self.completed_tasks for tid in playlist_task_ids)
+                            all_completed = bool(playlist_task_ids) and all(
+                                int(tid) in self.completed_tasks and int(tid) not in self.failed_tasks
+                                for tid in playlist_task_ids
+                            )
                             should_notify = all_completed
                             if all_completed:
                                 self.playlist_notified.add(playlist_group_id)  # 標記已發送通知
                                 download_console(f"播放清單 {playlist_group_id} 所有任務已完成，發送通知", level=LogLevel.INFO)
                             else:
-                                completed_count = sum(1 for tid in playlist_task_ids if int(tid) in self.completed_tasks)
+                                completed_count = sum(
+                                    1 for tid in playlist_task_ids
+                                    if int(tid) in self.completed_tasks and int(tid) not in self.failed_tasks
+                                )
                                 download_console(f"播放清單 {playlist_group_id} 進度: {completed_count}/{len(playlist_task_ids)}，暫不發送通知", level=LogLevel.DEBUG)
                 
                 if should_notify:
                     try:
-                        # 播放清單完成模式且有群組ID：顯示播放清單完成
-                        if playlist_group_id and playlist_notify_mode == 'complete':
+                        if playlist_group_id:
                             with self._lock:
                                 playlist_title = self.playlist_titles.get(str(playlist_group_id)) or '播放清單'
                             playlist_title_display = _ellipsis(playlist_title)
                             self._safe_eval_js("window.__ofShowToast", "播放清單下載完成", f"\"{playlist_title_display}\"已下載完成")
                             self._send_notification("播放清單下載完成", f"\"{playlist_title_display}\"已下載完成")
                         else:
-                            # 單一影片（或播放清單但模式為 each）：每部影片完成就通知
                             self._safe_eval_js("window.__ofShowToast", "影片下載完成", f"\"{video_title_display}\"已下載完成")
                             self._send_notification("影片下載完成", f"\"{video_title_display}\"已下載完成")
                     except Exception as toast_err:
@@ -1375,26 +1383,7 @@ class Api(QObject):
                 download_console(f"播放清單將下載至子資料夾: {subfolder}", level=LogLevel.INFO)
             if playlist_group_id:
                 download_console(f"播放清單群組ID: {playlist_group_id}", level=LogLevel.DEBUG)
-                # 記錄播放清單名稱供通知顯示
-                with self._lock:
-                    self.playlist_titles[str(playlist_group_id)] = playlist_subfolder or '播放清單'
-
-            def run_one(tid, u, q, f, subfolder=None, pl_group_id=None):
-                try:
-                    # 記錄播放清單群組ID（如果有的話）
-                    if pl_group_id:
-                        with self._lock:
-                            self.task_playlist_groups[str(tid)] = pl_group_id
-                    self._start_download_impl(int(tid), u, q, f, subfolder=subfolder)
-                except Exception as e:
-                    download_console(f"批量下載啟動失敗(task_id={tid}): {e}", level=LogLevel.ERROR)
-                    try:
-                        self._notify_download_complete_safely(int(tid), u, error=str(e))
-                    except Exception:
-                        pass
-
-            subfolder = _sanitize_folder_name(playlist_subfolder) if playlist_subfolder else None
-            started = 0
+            prepared_videos = []
             for idx, item in enumerate(video_list):
                 if not isinstance(item, dict):
                     continue
@@ -1405,19 +1394,67 @@ class Api(QObject):
                 task_id = int(raw_id) if raw_id is not None else idx
                 quality = item.get('quality', '1080p')
                 format_type = item.get('format', 'mp4')
+                prepared_videos.append((task_id, url, quality, format_type))
 
-                t = threading.Thread(
-                    target=run_one,
-                    args=(task_id, url, quality, format_type, subfolder, playlist_group_id),
-                    daemon=True,
+            group_key = str(playlist_group_id) if playlist_group_id else None
+            if group_key and prepared_videos:
+                # Register the entire batch before workers can complete any task.
+                with self._lock:
+                    self.playlist_titles[group_key] = playlist_subfolder or '播放清單'
+                    self.playlist_notified.discard(group_key)
+                    for task_id, _, _, _ in prepared_videos:
+                        self.task_playlist_groups[str(task_id)] = group_key
+
+            def run_one(tid, u, q, f, subfolder=None):
+                try:
+                    self._start_download_impl(int(tid), u, q, f, subfolder=subfolder)
+                except Exception as e:
+                    download_console(f"批量下載啟動失敗(task_id={tid}): {e}", level=LogLevel.ERROR)
+                    try:
+                        self._notify_download_complete_safely(int(tid), u, error=str(e))
+                    except Exception:
+                        pass
+
+            subfolder = _sanitize_folder_name(playlist_subfolder) if playlist_subfolder else None
+            started = 0
+            for task_id, url, quality, format_type in prepared_videos:
+                self._playlist_start_executor.submit(
+                    run_one, task_id, url, quality, format_type, subfolder
                 )
-                t.start()
                 started += 1
 
             return f"已開始批量下載 {started} 部影片"
         except Exception as e:
             download_console(f"批量下載失敗: {e}", level=LogLevel.ERROR)
             return f"批量下載失敗: {e}"
+
+    @Slot(str, result=str)
+    def add_to_queue(self, task_json):
+        """通用加入佇列下載 API，支援單一任務或播放清單任務物件。"""
+        try:
+            task = json.loads(task_json or '{}')
+            if not isinstance(task, dict):
+                return "任務格式錯誤"
+            task_id = int(task.get('id', 0))
+            url = (task.get('url') or '').strip()
+            if not url:
+                return "缺少影片網址"
+            quality = str(task.get('quality', '1080p'))
+            format_type = str(task.get('format', 'mp4'))
+            playlist_group_id = task.get('playlistGroupId')
+            playlist_title = task.get('playlistTitle') or task.get('playlist_title')
+            subfolder = _sanitize_folder_name(playlist_title) if playlist_title else None
+
+            if playlist_group_id:
+                with self._lock:
+                    self.task_playlist_groups[str(task_id)] = playlist_group_id
+                    if playlist_title:
+                        self.playlist_titles[str(playlist_group_id)] = playlist_title
+
+            return self._start_download_impl(task_id, url, quality, format_type, subfolder=subfolder)
+        except Exception as e:
+            download_console(f"add_to_queue 失敗: {e}", level=LogLevel.ERROR)
+            return f"加入佇列失敗: {e}"
 
     @Slot(int, str, str, str, result=str)
     def start_download(self, task_id, url, quality, format_type):
@@ -1960,6 +1997,12 @@ class Api(QObject):
         """載入設定"""
         return self.settings_manager.load_settings()
     
+    @Slot(str, result=bool)
+    def is_download_path_valid(self, path):
+        """Return whether a configured download path already exists as a directory."""
+        candidate = (path or '').strip()
+        return bool(candidate and os.path.isdir(candidate))
+
     @Slot(dict)
     def save_settings(self, settings):
         """儲存設定"""

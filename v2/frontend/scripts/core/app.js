@@ -76,7 +76,7 @@ async function showPage(pageName) {
     pageContent.classList.add('fade-out');
     
     // Wait for fade-out animation
-    await new Promise(resolve => setTimeout(resolve, 120));
+    await new Promise(resolve => setTimeout(resolve, 80));
     if (transitionId !== pageTransitionId) return;
     
     // Load new page content
@@ -91,7 +91,7 @@ async function showPage(pageName) {
     // Remove fade-in class after animation
     setTimeout(() => {
         pageContent.classList.remove('fade-in');
-    }, 120);
+    }, 80);
 
     // Page-specific initialization
     if (pageName === 'queue') {
@@ -100,7 +100,7 @@ async function showPage(pageName) {
         setTimeout(() => {
             const queueBottom = document.querySelector('.queue-bottom');
             if (queueBottom) queueBottom.classList.add('visible');
-        }, 400);
+        }, 20);
     } else if (pageName === 'settings') {
         if (typeof loadSettings === 'function') loadSettings();
         // Show settings page bottom bar animation
@@ -183,18 +183,6 @@ function loadSettings() {
                     downloadPathInput.value = settings.customDownloadPath || '';
                 }
 
-                // Load playlist notification mode settings
-                const playlistNotifyMode = settings.playlistNotificationMode || 'complete';
-                const notifyCompleteRadio = document.getElementById('playlist-notify-complete');
-                const notifyEachRadio = document.getElementById('playlist-notify-each');
-                if (notifyCompleteRadio) notifyCompleteRadio.checked = (playlistNotifyMode === 'complete');
-                if (notifyEachRadio) notifyEachRadio.checked = (playlistNotifyMode === 'each');
-
-                // Enable/disable playlist notification options based on notification setting
-                const enabled = settings.enableNotifications !== false;
-                if (notifyCompleteRadio) notifyCompleteRadio.disabled = !enabled;
-                if (notifyEachRadio) notifyEachRadio.disabled = !enabled;
-
                 if (typeof ThemeManager !== 'undefined') {
                     ThemeManager.loadThemeFromSettings(settings);
                     ThemeManager.initThemePickerEvents();
@@ -216,6 +204,35 @@ function loadSettings() {
     }
 }
 
+async function validateCustomDownloadPath(path) {
+    const customPath = (path || '').trim();
+    if (!customPath || !window.pywebview?.api?.is_download_path_valid) return true;
+
+    try {
+        const exists = await window.pywebview.api.is_download_path_valid(customPath);
+        if (!exists && typeof showModal === 'function') {
+            showModal('下載路徑不存在', `指定的下載路徑目前不存在或不是資料夾：<br><strong>${escapeHtml(customPath)}</strong>`);
+        }
+        return exists;
+    } catch (error) {
+        console.error('檢查自訂下載路徑失敗：', error);
+        return false;
+    }
+}
+
+function checkSavedCustomDownloadPath() {
+    const check = () => {
+        const api = window.pywebview?.api;
+        if (!api?.load_settings) return;
+        api.load_settings()
+            .then(settings => validateCustomDownloadPath(settings.customDownloadPath || ''))
+            .catch(error => console.error('載入下載路徑設定失敗：', error));
+    };
+
+    if (window.pywebview?.api) check();
+    else window.addEventListener('pywebviewready', check, { once: true });
+}
+
 /**
  * Setup auto-save event listeners for settings
  */
@@ -232,12 +249,6 @@ function setupAutoSaveListeners() {
         notificationCheckbox.addEventListener('change', function() {
             console.log('通知設定已變更，自動儲存中...');
             window.__ofNotificationsEnabled = !!this.checked;
-            // Enable/disable playlist notification options
-            const notifyCompleteRadio = document.getElementById('playlist-notify-complete');
-            const notifyEachRadio = document.getElementById('playlist-notify-each');
-            const enabled = !!this.checked;
-            if (notifyCompleteRadio) notifyCompleteRadio.disabled = !enabled;
-            if (notifyEachRadio) notifyEachRadio.disabled = !enabled;
             if (typeof saveSettings === 'function') saveSettings(true); // Silent save
         });
         notificationCheckbox.setAttribute('data-listener-added', 'true');
@@ -272,33 +283,10 @@ function setupAutoSaveListeners() {
     if (downloadPathInput && !downloadPathInput.hasAttribute('data-listener-added')) {
         downloadPathInput.addEventListener('change', function() {
             console.log('自訂下載路徑已變更，自動儲存中...');
+            validateCustomDownloadPath(this.value);
             if (typeof saveSettings === 'function') saveSettings(true);
         });
         downloadPathInput.setAttribute('data-listener-added', 'true');
-    }
-
-    // Add change listener for playlist notification mode
-    const notifyCompleteRadio = document.getElementById('playlist-notify-complete');
-    const notifyEachRadio = document.getElementById('playlist-notify-each');
-    
-    if (notifyCompleteRadio && !notifyCompleteRadio.hasAttribute('data-listener-added')) {
-        notifyCompleteRadio.addEventListener('change', function() {
-            if (this.checked) {
-                console.log('播放清單通知模式已變更為「完成時通知」，自動儲存中...');
-                if (typeof saveSettings === 'function') saveSettings(true);
-            }
-        });
-        notifyCompleteRadio.setAttribute('data-listener-added', 'true');
-    }
-    
-    if (notifyEachRadio && !notifyEachRadio.hasAttribute('data-listener-added')) {
-        notifyEachRadio.addEventListener('change', function() {
-            if (this.checked) {
-                console.log('播放清單通知模式已變更為「每部影片通知」，自動儲存中...');
-                if (typeof saveSettings === 'function') saveSettings(true);
-            }
-        });
-        notifyEachRadio.setAttribute('data-listener-added', 'true');
     }
 
     // Add change listener for dev commands
@@ -340,7 +328,7 @@ function saveSettings(silent = false) {
         addResolutionToFilename: document.getElementById('add-resolution-to-filename')?.checked || false,
         maxConcurrentDownloads: Number(document.getElementById('max-concurrent-downloads')?.value) || 3,
         customDownloadPath: document.getElementById('custom-download-path')?.value || '',
-        playlistNotificationMode: document.getElementById('playlist-notify-each')?.checked ? 'each' : 'complete',
+        playlistNotificationMode: 'complete',
         enableDevCommands: window.__ofDevCommandsEnabled,
         hideDevCommandEnableWarning: window.__ofHideDevCommandEnableWarn
     };
@@ -433,6 +421,7 @@ if (document.readyState === 'loading') {
 // the static shell has been parsed, instead of waiting for the user to switch
 // away and back.
 function initializeInitialPage() {
+    checkSavedCustomDownloadPath();
     showPage('home').catch(error => {
         console.error('初始主頁載入失敗:', error);
     });

@@ -198,6 +198,10 @@ window.addEventListener('error', function(e) {
     console.error('[錯誤堆棧]', e.error ? e.error.stack : '無堆棧信息');
 });
 
+window.addEventListener('unhandledrejection', function(event) {
+    console.error('[未處理的 Promise 拒絕]', event.reason);
+});
+
 /**
  * Show loading overlay
  */

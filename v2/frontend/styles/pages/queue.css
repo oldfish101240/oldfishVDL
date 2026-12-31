@@ -12,6 +12,7 @@
     justify-content: flex-start;
     position: relative;
     overflow: visible;
+    min-height: 0;
 }
 
 .queue-search-row {
@@ -56,7 +57,7 @@
     box-shadow: 0 -4px 28px rgba(0, 0, 0, 0.18);
     transform: translateY(100%);
     opacity: 0;
-    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+    transition: transform 0.12s linear, opacity 0.12s linear;
 }
 
 .queue-bottom.visible {
@@ -93,10 +94,11 @@
     box-sizing: border-box;
     display: flex;
     align-items: flex-start;
+    align-items: center;
     box-shadow: 0 4px 12px rgba(0,0,0,0.3);
     position: relative;
     overflow: hidden;
-    transition: all 0.2s ease;
+    transition: all 0.1s linear;
 }
 
 .queue-item:hover {
@@ -121,7 +123,6 @@
     border-radius: 8px;
     margin-right: 12px;
     flex-shrink: 0;
-    background-color: var(--of-bg-elevated);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -129,7 +130,8 @@
     font-size: 12px;
     text-align: center;
     line-height: 1.2;
-    padding: 5px;
+    padding: 0;
+    box-sizing: border-box;
 }
 
 .queue-item-thumbnail img {
@@ -141,9 +143,12 @@
 
 .queue-item-info {
     flex-grow: 1;
+    flex: 1 1 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
+    overflow: hidden;
 }
 
 .queue-item-title {
@@ -186,7 +191,7 @@
     height: 100%;
     background: var(--of-accent);
     border-radius: 3px;
-    transition: width 0.3s ease;
+    transition: width 0.12s linear;
 }
 
 .queue-item-status {
@@ -214,6 +219,9 @@
     display: flex;
     align-items: center;
     margin-left: auto;
+    flex-shrink: 0;
+    margin-left: 8px;
+    align-self: center;
 }
 
 .queue-item-action-btn {
@@ -222,7 +230,7 @@
     cursor: pointer;
     padding: 6px;
     border-radius: 8px;
-    transition: background 0.2s ease;
+    transition: background 0.1s linear;
 }
 
 .queue-item-action-btn:hover:not(:disabled) {
@@ -254,7 +262,7 @@
     box-sizing: border-box;
     box-shadow: 0 4px 12px rgba(0,0,0,0.3);
     overflow: hidden;
-    transition: all 0.2s ease;
+    transition: all 0.1s linear;
 }
 
 .queue-playlist-card:hover {
@@ -272,7 +280,7 @@
     align-items: center;
     gap: 12px;
     cursor: pointer;
-    transition: background 0.2s ease;
+    transition: background 0.1s linear;
 }
 
 .queue-playlist-card-header:hover {
@@ -313,7 +321,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: transform 0.3s ease;
+    transition: transform 0.12s linear;
 }
 
 .queue-playlist-card-toggle.collapsed {
@@ -329,11 +337,11 @@
     opacity: 1;
     transform: translateY(0);
     transition:
-        max-height 0.22s var(--ease-smooth),
-        opacity 0.18s var(--ease-smooth),
-        transform 0.18s var(--ease-smooth),
-        padding-top 0.18s var(--ease-smooth),
-        padding-bottom 0.18s var(--ease-smooth);
+        max-height 0.12s var(--ease-smooth),
+        opacity 0.1s var(--ease-smooth),
+        transform 0.1s var(--ease-smooth),
+        padding-top 0.1s var(--ease-smooth),
+        padding-bottom 0.1s var(--ease-smooth);
 }
 
 .queue-playlist-card-body-collapsed {

@@ -69,8 +69,10 @@ function renderQueue() {
     const esc = escapeHtml;
 
     function renderThumbnailContent(thumbnail) {
-        if (thumbnail && thumbnail.startsWith('http')) {
-            return `<img src="${esc(thumbnail)}" alt="縮圖" onerror="this.parentElement.innerHTML='<div class=\\'queue-item-thumbnail-text\\'>找不到縮圖</div>'">`;
+        const isRemoteThumbnail = /^https?:\/\//i.test(thumbnail);
+        const isCachedThumbnail = /^\.\.\/runtime\/thumb_cache\/[a-f0-9]{32}\.jpg$/i.test(thumbnail);
+        if (thumbnail && (isRemoteThumbnail || isCachedThumbnail)) {
+            return `<img src="${esc(thumbnail)}" alt="縮圖" referrerpolicy="no-referrer" onerror="console.warn('[佇列縮圖] 載入失敗:', this.src); this.parentElement.innerHTML='<div class=\\'queue-item-thumbnail-text\\'>找不到縮圖</div>'">`;
         }
         return `<div class="queue-item-thumbnail-text">找不到縮圖</div>`;
     }
@@ -235,179 +237,108 @@ function togglePlaylistCard(cardId) {
  * Called by Python backend via pywebview.api.update_progress
  */
 window.updateDownloadProgress = function(taskId, progress, status = '下載中', message = '', filePath = '', format = '') {
-    // Backend may pass number or string, normalize to number for queue page data-task-id matching
     const tid = Number(taskId);
     if (!Number.isFinite(tid)) return;
-    let taskIndex = downloadQueue.findIndex(task => task.id === tid || task.id === taskId);
     
-    // If task found, verify format matches (if format provided)
-    if (taskIndex !== -1 && format) {
-        const task = downloadQueue[taskIndex];
-        // If format doesn't match, might have wrong task, don't update
-        if (task.format.toLowerCase() !== format.toLowerCase()) {
-            console.warn(`Task ${taskId} format mismatch: task format is ${task.format}, but backend passed format ${format}, skipping update to avoid wrong task update`);
-            console.warn(`Task details: ID=${task.id}, URL=${task.url}, format=${task.format}, status=${task.status}`);
-            // Try to find correct task by URL + format
-            const correctTask = downloadQueue.find(t => 
-                t.url === task.url && 
-                t.format.toLowerCase() === format.toLowerCase() &&
-                t.id !== taskId
-            );
-            if (correctTask) {
-                console.log(`Found correct task: ID=${correctTask.id}, format=${correctTask.format}`);
-                taskIndex = downloadQueue.indexOf(correctTask);
-            } else {
-                return; // Don't update to avoid wrong task update
-            }
+    let taskIndex = downloadQueue.findIndex(task => task.id === tid);
+    if (taskIndex === -1) {
+        taskIndex = downloadQueue.findIndex(task => String(task.id) === String(taskId));
+        if (taskIndex === -1) {
+            console.warn(`Task ID ${taskId} not found in queue`);
+            return;
         }
     }
     
-    // If task not found, log warning but don't update
-    if (taskIndex === -1) {
-        console.warn(`Task ID ${taskId} not found, skipping progress update`);
+    const task = downloadQueue[taskIndex];
+    const oldStatus = task.status;
+    
+    // 如果任務已完成，不應被非完成狀態覆蓋（避免重試或延遲事件回溯）
+    if (oldStatus === '已完成' && status !== '已完成') {
         return;
     }
     
-    if (taskIndex !== -1) {
-        const task = downloadQueue[taskIndex];
-        const oldStatus = task.status;
-        
-        // If task already completed, shouldn't update again (avoid completed task being reset)
-        if (oldStatus === '已完成' && status !== '已完成') {
-            console.warn(`Task ${taskId} (format: ${task.format}) already completed, shouldn't update to ${status}, skipping update to avoid wrong update`);
-            return;
-        }
-        
-        // Progress bar uses monotonic increase, avoid estimation fluctuation or post-processing causing rollback
-        const incomingProgress = Number(progress);
-        const safeIncomingProgress = Number.isFinite(incomingProgress) ? incomingProgress : 0;
-        const currentProgress = Number.isFinite(Number(task.progress)) ? Number(task.progress) : 0;
-        const mergedProgress = (status === '已完成')
-            ? 100
-            : Math.max(currentProgress, safeIncomingProgress);
+    // 進度數值處理（單調遞增）
+    const incomingProgress = Number(progress);
+    const safeIncomingProgress = Number.isFinite(incomingProgress) ? incomingProgress : 0;
+    const currentProgress = Number.isFinite(Number(task.progress)) ? Number(task.progress) : 0;
+    const isCompleted = (status === '已完成');
+    const mergedProgress = isCompleted ? 100 : Math.max(currentProgress, safeIncomingProgress);
 
-        // Update task status
-        task.progress = mergedProgress;
-        task.status = status;
-        // Save ETA info (if message contains it)
-        if (message) {
-            task.eta = message;
+    task.progress = mergedProgress;
+    task.status = status;
+    if (message) task.eta = message;
+    if (filePath) task.filePath = filePath;
+
+    // 尋找 DOM 中對應此任務的元素
+    const itemDiv = document.querySelector(`[data-task-id="${task.id}"]`);
+    if (itemDiv) {
+        const progressBar = itemDiv.querySelector('.progress-bar');
+        const progressText = itemDiv.querySelector('.progress-text');
+        const openFolderBtn = itemDiv.querySelector('.queue-item-action-btn');
+
+        if (progressBar) {
+            progressBar.style.width = `${mergedProgress}%`;
         }
-        if (filePath) {
-            task.filePath = filePath; // Update file path
-        }
-        
-        // If status changed (especially from downloading to completed), update task display in-place first, then debounce re-render
-        if (oldStatus !== status) {
-            console.log(`Task ${taskId} (format: ${task.format}) status changed from "${oldStatus}" to "${status}"`);
-            const itemDiv = document.querySelector(`[data-task-id="${task.id}"]`);
-            if (itemDiv && status === '已完成') {
-                itemDiv.classList.add('completed');
-                const progressContainer = itemDiv.querySelector('.progress-bar-container');
-                const progressText = itemDiv.querySelector('.progress-text');
-                const infoDiv = itemDiv.querySelector('.queue-item-info');
-                const openFolderBtn = itemDiv.querySelector('.queue-item-action-btn');
-                if (progressContainer && progressText) {
-                    const progressBar = progressContainer.querySelector('.progress-bar');
-                    if (progressBar) progressBar.style.width = '100%';
-                    progressText.innerHTML = '<span class="completed-badge">下載完成</span> (100.0%)';
-                }
-                if (infoDiv && !infoDiv.querySelector('.completed-badge')) {
-                    const badge = document.createElement('div');
-                    badge.classList.add('completed-badge');
-                    badge.textContent = '下載完成';
-                    infoDiv.appendChild(badge);
-                }
-                if (openFolderBtn) {
-                    openFolderBtn.disabled = false;
-                    openFolderBtn.style.opacity = '1';
-                    openFolderBtn.style.cursor = 'pointer';
-                }
-                if (task.playlistGroupId) {
-                    const playlistTasks = downloadQueue.filter(t => t.playlistGroupId === task.playlistGroupId);
-                    const totalProgress = playlistTasks.length ? (playlistTasks.reduce((s, t) => s + (Number(t.progress) || 0), 0) / playlistTasks.length) : 0;
-                    const cardId = 'playlist-card-' + task.playlistGroupId;
-                    const totalWrap = document.getElementById(cardId + '-total');
-                    if (totalWrap) {
-                        const bar = totalWrap.querySelector('.progress-bar');
-                        const pctEl = totalWrap.querySelector('.queue-playlist-total-pct');
-                        if (bar) bar.style.width = totalProgress + '%';
-                        if (pctEl) pctEl.textContent = totalProgress.toFixed(1) + '%';
-                    }
-                }
+
+        if (isCompleted) {
+            itemDiv.classList.add('completed');
+            if (progressText) {
+                progressText.innerHTML = '<span class="completed-badge">下載完成</span> (100.0%)';
             }
-            // 任務列仍在 DOM 中時只更新該列；整體重繪會讓長播放清單在下載時卡頓。
-            if (!itemDiv) scheduleRenderQueue();
-            return;
-        }
-        
-        // If status unchanged, only update progress display (use task.id to match queue item data-task-id; could be single task or playlist video)
-        const itemDiv = document.querySelector(`[data-task-id="${task.id}"]`);
-        if (itemDiv) {
-            const isCompleted = status === '已完成';
-            const progressContainer = itemDiv.querySelector('.progress-bar-container');
-            const progressBar = itemDiv.querySelector('.progress-bar');
-            const progressText = itemDiv.querySelector('.progress-text');
-            const completedBadge = itemDiv.querySelector('.completed-badge');
-            const openFolderBtn = itemDiv.querySelector('.queue-item-action-btn');
-            
-            if (isCompleted) {
-                // If status becomes completed, add completed class, keep progress bar but update to completion state
-                itemDiv.classList.add('completed');
-                if (progressContainer && progressText) {
-                    if (progressBar) progressBar.style.width = '100%';
-                    progressText.innerHTML = '<span class="completed-badge">下載完成</span> (100.0%)';
-                }
-                const infoDiv = itemDiv.querySelector('.queue-item-info');
-                if (infoDiv && !completedBadge) {
-                    const badge = document.createElement('div');
-                    badge.classList.add('completed-badge');
-                    badge.textContent = '下載完成';
-                    infoDiv.appendChild(badge);
-                }
-            } else {
-                // Remove completed class
-                itemDiv.classList.remove('completed');
-                // Update progress bar
-                if (progressBar) {
-                    progressBar.style.width = `${mergedProgress}%`;
-                }
-                if (progressText) {
-                    progressText.innerText = `${status} (${mergedProgress.toFixed(1)}%)`;
-                }
-                // Remove completion badge (if exists)
-                if (completedBadge) {
-                    completedBadge.remove();
-                }
-            }
-            
-            // Update button state: only enable when status is "已完成"
             if (openFolderBtn) {
-                if (status === '已完成') {
-                    openFolderBtn.disabled = false;
-                    openFolderBtn.style.opacity = '1';
-                    openFolderBtn.style.cursor = 'pointer';
+                openFolderBtn.disabled = false;
+                openFolderBtn.style.opacity = '1';
+                openFolderBtn.style.cursor = 'pointer';
+            }
+        } else {
+            itemDiv.classList.remove('completed');
+            if (progressText) {
+                const pct = mergedProgress.toFixed(1);
+                progressText.textContent = `${status} (${pct}%)`;
+            }
+            if (openFolderBtn) {
+                openFolderBtn.disabled = true;
+                openFolderBtn.style.opacity = '0.5';
+                openFolderBtn.style.cursor = 'not-allowed';
+            }
+        }
+
+        // 若屬於播放清單，同步更新該播放清單卡片的總體進度條及狀態
+        if (task.playlistGroupId) {
+            const playlistTasks = downloadQueue.filter(t => String(t.playlistGroupId) === String(task.playlistGroupId));
+            const totalProgress = playlistTasks.length
+                ? (playlistTasks.reduce((s, t) => s + (Number(t.progress) || 0), 0) / playlistTasks.length)
+                : 0;
+            const allDone = playlistTasks.length > 0 && playlistTasks.every(t => t.status === '已完成');
+            const hasAnyDone = playlistTasks.some(t => t.status === '已完成');
+
+            const cardId = 'playlist-card-' + task.playlistGroupId;
+            const cardEl = document.querySelector(`[data-playlist-id="${task.playlistGroupId}"]`) || document.getElementById(cardId);
+            if (cardEl) {
+                if (allDone) {
+                    cardEl.classList.add('completed');
                 } else {
-                    openFolderBtn.disabled = true;
-                    openFolderBtn.style.opacity = '0.5';
-                    openFolderBtn.style.cursor = 'not-allowed';
+                    cardEl.classList.remove('completed');
+                }
+                const plFolderBtn = cardEl.querySelector('.queue-playlist-card-header .queue-item-action-btn');
+                if (plFolderBtn) {
+                    plFolderBtn.disabled = !hasAnyDone;
+                    plFolderBtn.style.opacity = hasAnyDone ? '1' : '0.5';
+                    plFolderBtn.style.cursor = hasAnyDone ? 'pointer' : 'not-allowed';
                 }
             }
 
-            // If playlist video, sync update total progress bar
-            if (task.playlistGroupId) {
-                const playlistTasks = downloadQueue.filter(t => t.playlistGroupId === task.playlistGroupId);
-                const totalProgress = playlistTasks.length ? (playlistTasks.reduce((s, t) => s + (Number(t.progress) || 0), 0) / playlistTasks.length) : 0;
-                const cardId = 'playlist-card-' + task.playlistGroupId;
-                const totalWrap = document.getElementById(cardId + '-total');
-                if (totalWrap) {
-                    const bar = totalWrap.querySelector('.progress-bar');
-                    const pctEl = totalWrap.querySelector('.queue-playlist-total-pct');
-                    if (bar) bar.style.width = totalProgress + '%';
-                    if (pctEl) pctEl.textContent = totalProgress.toFixed(1) + '%';
-                }
+            const totalWrap = document.getElementById(cardId + '-total');
+            if (totalWrap) {
+                const totalBar = totalWrap.querySelector('.progress-bar');
+                const totalPct = totalWrap.querySelector('.queue-playlist-total-pct');
+                if (totalBar) totalBar.style.width = `${totalProgress}%`;
+                if (totalPct) totalPct.textContent = `${totalProgress.toFixed(1)}%`;
             }
         }
+    } else {
+        // 如果目前不在佇列頁，或者 DOM 尚未建立，觸發防抖渲染
+        scheduleRenderQueue();
     }
 };
 
