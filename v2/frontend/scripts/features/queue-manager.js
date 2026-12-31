@@ -8,6 +8,41 @@ let queueRenderTimer = null;
 // Collapse state for playlist cards
 const collapsedState = {};
 
+function getQueueStatusCounts(tasks) {
+    const counts = { downloading: 0, waiting: 0, failed: 0, completed: 0 };
+    (tasks || []).forEach(task => {
+        const status = typeof task.status === 'string' ? task.status : '';
+        if (status === '已完成') {
+            counts.completed++;
+        } else if (status === '等待中') {
+            counts.waiting++;
+        } else if (
+            status.startsWith('下載中') ||
+            status.includes('合併中') ||
+            status.includes('轉碼中')
+        ) {
+            counts.downloading++;
+        } else if (status) {
+            counts.failed++;
+        } else {
+            counts.waiting++;
+        }
+    });
+    return counts;
+}
+
+function updateQueueSummary() {
+    const counts = getQueueStatusCounts(downloadQueue);
+    const downloadingSummary = document.getElementById('queue-summary-downloading');
+    const waitingSummary = document.getElementById('queue-summary-waiting');
+    const failedSummary = document.getElementById('queue-summary-failed');
+    const completedSummary = document.getElementById('queue-summary-completed');
+    if (downloadingSummary) downloadingSummary.textContent = `下載中 ${counts.downloading}`;
+    if (waitingSummary) waitingSummary.textContent = `等待中 ${counts.waiting}`;
+    if (failedSummary) failedSummary.textContent = `失敗 ${counts.failed}`;
+    if (completedSummary) completedSummary.textContent = `已完成 ${counts.completed}`;
+}
+
 /**
  * Schedule a debounced queue render
  */
@@ -28,12 +63,20 @@ function renderQueue() {
     const queueList = document.getElementById('queue-list');
     if (!queueList) return;
 
+    updateQueueSummary();
+
     // Save scroll position to reduce visual jump
     const savedScrollTop = queueList.scrollTop;
     queueList.innerHTML = '';
 
     if (downloadQueue.length === 0) {
-        queueList.innerHTML = '<div style="text-align:center;padding:40px;color:var(--of-text-muted);">佇列中沒有任務</div>';
+        queueList.innerHTML = `
+            <div class="queue-empty-state">
+                <div class="queue-empty-icon" aria-hidden="true">↓</div>
+                <h2>佇列目前沒有任務</h2>
+                <p>貼上影片或播放清單網址即可開始下載。</p>
+            </div>
+        `;
         return;
     }
 
@@ -268,6 +311,7 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
     task.status = status;
     if (message) task.eta = message;
     if (filePath) task.filePath = filePath;
+    updateQueueSummary();
 
     // 尋找 DOM 中對應此任務的元素
     const itemDiv = document.querySelector(`[data-task-id="${task.id}"]`);

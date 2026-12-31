@@ -919,6 +919,11 @@ html, body, .main, .queue-list {
     position: relative;
 }
 
+.video-modal {
+    min-width: 480px;
+    max-width: min(620px, 90vw);
+}
+
 .video-modal-loading {
     padding: 24px;
     font-size: 16px;
@@ -931,6 +936,10 @@ html, body, .main, .queue-list {
     align-items: center;
     padding: 16px 20px;
     border-bottom: 1px solid var(--of-border);
+}
+
+.video-modal-header {
+    padding: 18px 20px;
 }
 
 .video-modal-thumb {
@@ -982,6 +991,10 @@ html, body, .main, .queue-list {
     border-bottom: 1px solid var(--of-border);
 }
 
+.video-modal-options {
+    background: var(--of-bg-elevated);
+}
+
 .video-modal-label {
     font-size: 13px;
     color: var(--of-text-primary);
@@ -996,6 +1009,12 @@ html, body, .main, .queue-list {
     width: 100%;
 }
 
+.video-modal-options-wrapper {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
 .video-modal-option-item {
     width: 100%;
 }
@@ -1006,6 +1025,10 @@ html, body, .main, .queue-list {
     align-items: center;
     gap: 12px;
     padding: 16px 20px;
+}
+
+.video-modal-actions {
+    background: var(--of-bg-elevated);
 }
 
 .video-modal-btn {
@@ -1447,6 +1470,17 @@ html, body, .main, .queue-list {
     flex-wrap: wrap;
 }
 
+.playlist-modal-toolbar {
+    gap: 10px;
+    background: var(--of-bg-elevated);
+}
+
+.playlist-toolbar-check,
+.playlist-toolbar-select {
+    min-height: 38px;
+    box-sizing: border-box;
+}
+
 .playlist-toolbar-btn {
     background: var(--of-accent-subtle-bg);
     color: var(--of-text-primary);
@@ -1516,6 +1550,10 @@ html, body, .main, .queue-list {
     padding: 12px 20px;
 }
 
+.playlist-modal-content {
+    background: var(--of-bg-app);
+}
+
 .playlist-video-item {
     background: var(--of-bg-elevated);
     border: 1px solid var(--of-border);
@@ -1526,6 +1564,10 @@ html, body, .main, .queue-list {
     gap: 12px;
     align-items: flex-start;
     transition: all 0.1s;
+}
+
+.playlist-video-item {
+    padding: 14px;
 }
 
 .playlist-video-item:hover {
@@ -1623,6 +1665,68 @@ html, body, .main, .queue-list {
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
+}
+
+.playlist-modal-footer {
+    background: var(--of-bg-elevated);
+}
+
+@media (max-width: 600px) {
+    .video-modal {
+        min-width: 0;
+        width: calc(100vw - 32px);
+    }
+
+    .video-modal-header {
+        align-items: flex-start;
+    }
+
+    .video-modal-thumb {
+        width: 112px;
+        max-height: 84px;
+        margin-right: 12px;
+    }
+
+    .video-modal-options-wrapper {
+        grid-template-columns: 1fr;
+    }
+
+    .playlist-modal {
+        width: calc(100% - 24px);
+        max-height: calc(100vh - 24px);
+    }
+
+    .playlist-modal-toolbar {
+        align-items: stretch;
+    }
+
+    .playlist-toolbar-check,
+    .playlist-toolbar-select {
+        width: 100%;
+    }
+
+    .playlist-toolbar-select .custom-select {
+        width: auto;
+        flex: 1;
+    }
+
+    .playlist-video-item {
+        flex-wrap: wrap;
+    }
+
+    .playlist-video-thumb {
+        width: 84px;
+        height: 63px;
+    }
+
+    .playlist-video-controls {
+        width: 100%;
+        margin-left: 30px;
+    }
+
+    .playlist-video-controls .custom-select {
+        width: calc(50% - 5px);
+    }
 }
 
 .playlist-selected-count {

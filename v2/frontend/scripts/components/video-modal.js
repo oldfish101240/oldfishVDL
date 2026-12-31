@@ -249,7 +249,9 @@ function confirmDownload() {
         currentUrl = '';
 
         // 立即切換至佇列頁面（若已在佇列頁則直接重繪）
-        if (typeof activePageName !== 'undefined' && activePageName === 'queue') {
+        if (typeof activePageName !== 'undefined' &&
+            typeof isQueueWorkspacePage === 'function' &&
+            isQueueWorkspacePage(activePageName)) {
             if (typeof renderQueue === 'function') renderQueue();
         } else if (typeof showPage === 'function') {
             showPage('queue');
@@ -334,7 +336,15 @@ function downloadVideoFromQueue() {
  */
 function downloadVideo() {
     var url = document.getElementById('video-url').value;
+    const hint = document.getElementById('download-workspace-hint');
+    const setHint = (text, type) => {
+        if (!hint) return;
+        hint.textContent = text;
+        hint.classList.toggle('is-error', type === 'error');
+        hint.classList.toggle('is-ready', type === 'ready');
+    };
     if (!url.trim()) {
+        setHint('請先貼上影片網址', 'error');
         if (typeof showModal === 'function') showModal("提醒", "請輸入影片網址！");
         return;
     }
@@ -345,9 +355,12 @@ function downloadVideo() {
     }
     
     if (!isYoutubeUrl(url)) {
+        setHint('網址格式不正確，請貼上 YouTube 影片或播放清單網址', 'error');
         if (typeof showModal === 'function') showModal("網址格式錯誤", "</div><div style='text-align:left;'><br>正確格式範例：<br>https://www.youtube.com/watch?v=xxxx<br>https://youtu.be/xxxx</div>");
         return;
     }
+
+    setHint('正在取得影片資訊...', 'ready');
     
     // Immediately show loading to avoid previous layer blocking render
     requestAnimationFrame(() => {

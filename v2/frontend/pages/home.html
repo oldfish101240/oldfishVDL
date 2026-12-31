@@ -1,11 +1,22 @@
-<div class="title-brand" id="title-img" aria-label="oldfish影片下載器">
-    <img class="title-brand-icon" src="assets/icon.png" alt="">
-    <p class="title-brand-text"><span class="title-brand-en">oldfish</span>影片下載器</p>
-</div>
-<div class="search-row" id="search-row">
-    <div class="dev-cmd-input-shell" data-dev-cmd-shell>
-        <input class="search-input" id="video-url" type="text" placeholder="請輸入影片網址..." autocomplete="off" spellcheck="false">
-        <div class="dev-cmd-suggest-list" role="listbox" aria-label="Dev command 候選"></div>
+<div class="home-page">
+    <div class="home-workspace">
+        <div class="title-brand" id="title-img" aria-label="oldfish影片下載器">
+            <img class="title-brand-icon" src="assets/icon.png" alt="">
+            <p class="title-brand-text"><span class="title-brand-en">oldfish</span>影片下載器</p>
+        </div>
+        <section class="download-workspace-card" aria-labelledby="download-workspace-title">
+            <div class="download-workspace-heading">
+                <h1 id="download-workspace-title">下載影片</h1>
+                <p>貼上單一影片或播放清單網址</p>
+            </div>
+            <div class="search-row" id="search-row">
+                <div class="dev-cmd-input-shell" data-dev-cmd-shell>
+                    <input class="search-input" id="video-url" type="text" placeholder="請輸入影片網址..." autocomplete="off" spellcheck="false" aria-label="影片網址">
+                    <div class="dev-cmd-suggest-list" role="listbox" aria-label="Dev command 候選"></div>
+                </div>
+                <button class="download-btn" onclick="downloadVideo()">下載</button>
+            </div>
+            <p class="download-workspace-hint" id="download-workspace-hint">支援影片網址與播放清單網址</p>
+        </section>
     </div>
-    <button class="download-btn" onclick="downloadVideo()">下載</button>
 </div>

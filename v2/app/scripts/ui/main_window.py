@@ -15,12 +15,12 @@ root_dir = os.path.dirname(parent_dir)  # main
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QSystemTrayIcon, QStyle, QMessageBox
+from PySide6.QtWidgets import QApplication, QMainWindow, QSystemTrayIcon, QStyle, QMessageBox, QWidget
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineScript
 from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtCore import QUrl, QSettings, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QUrl, QSettings, Qt, QTimer
+from PySide6.QtGui import QIcon, QColor
 from scripts.core.api import Api
 from scripts.config.constants import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT
 from scripts.utils.logger import main_window_console, LogLevel
@@ -43,7 +43,7 @@ def _resolve_html_theme_attrs(settings):
     return resolved, accent, mode
 
 def _create_initial_theme_script(resolved_theme, accent, theme_mode):
-    """在文件建立時套用主題，讓本機 HTML 載入時不出現主題閃爍。"""
+    """在 DOM 建立後、樣式資源載入前套用主題，避免初始畫面閃色。"""
     values = json.dumps({
         'theme': resolved_theme,
         'accent': accent,
@@ -69,7 +69,7 @@ def _create_initial_theme_script(resolved_theme, accent, theme_mode):
     script = QWebEngineScript()
     script.setName('oldfish-initial-theme')
     script.setSourceCode(source)
-    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
     script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
     script.setRunsOnSubFrames(False)
     return script
@@ -104,7 +104,17 @@ class MainWindow(QMainWindow):
         self.web_view = QWebEngineView()
         # 關閉 Qt 內建右鍵選單，改由前端自訂選單處理
         self.web_view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.web_view.page().setBackgroundColor(QColor('#181a20'))
         self.setCentralWidget(self.web_view)
+        self.web_view.hide()
+
+        self._startup_released = False
+        self._startup_cover = QWidget(self)
+        self._startup_cover.setGeometry(self.rect())
+        self._startup_cover.setStyleSheet("background-color: #181a20;")
+        self._startup_cover.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._startup_cover.raise_()
+        self._startup_cover.show()
         
         # 啟用開發者工具（用於調試）
         try:
@@ -152,9 +162,13 @@ class MainWindow(QMainWindow):
             try:
                 settings = SettingsManager(self.root_dir).load_settings()
                 resolved, accent, theme_mode = _resolve_html_theme_attrs(settings)
+                blank_color = '#e8e8e8' if resolved == 'light' else '#181a20'
             except Exception as e:
                 main_window_console(f"讀取主題設定失敗，使用預設: {e}", level=LogLevel.WARNING)
                 resolved, accent, theme_mode = 'dark', 'blue', 'dark'
+                blank_color = '#181a20'
+            self._startup_cover.setStyleSheet(f"background-color: {blank_color};")
+            self.web_view.page().setBackgroundColor(QColor(blank_color))
 
             scripts = self.web_view.page().scripts()
             # PySide6 的 QWebEngineScriptCollection 使用 find()，會回傳
@@ -173,10 +187,13 @@ class MainWindow(QMainWindow):
             
         except Exception as e:
             main_window_console(f"載入 HTML 內容失敗: {e}", level=LogLevel.ERROR)
+            self._release_startup_cover()
     
     def on_load_finished(self, ok):
         """頁面載入完成處理"""
         if not ok:
+            main_window_console("前端載入失敗，顯示目前頁面。", level=LogLevel.WARNING)
+            self._release_startup_cover()
             return
         
         # 注入版本號和樣式
@@ -212,6 +229,48 @@ class MainWindow(QMainWindow):
         })();
         """
         self.web_view.page().runJavaScript(shim_js)
+        self._check_initial_page_ready()
+        QTimer.singleShot(10000, self._on_startup_wait_timeout)
+
+    def _check_initial_page_ready(self):
+        if self._startup_released:
+            return
+        self.web_view.page().runJavaScript(
+            "window.__ofInitialPageReady === true",
+            self._on_initial_page_ready_checked,
+        )
+
+    def _on_initial_page_ready_checked(self, ready):
+        if ready:
+            self._release_startup_cover()
+        elif not self._startup_released:
+            QTimer.singleShot(50, self._check_initial_page_ready)
+
+    def _on_startup_wait_timeout(self):
+        if not self._startup_released:
+            main_window_console("等待初始頁面完成逾時，顯示目前畫面。", level=LogLevel.WARNING)
+            self._release_startup_cover()
+
+    def _release_startup_cover(self):
+        if self._startup_released:
+            return
+        self._startup_released = True
+        self.web_view.show()
+        self.web_view.page().runJavaScript(
+            """
+            const root = document.documentElement;
+            root.classList.add('startup-reveal');
+            root.classList.remove('startup-pending');
+            """,
+            lambda _: self._startup_cover.hide(),
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        cover = getattr(self, '_startup_cover', None)
+        if cover and cover.isVisible():
+            cover.setGeometry(self.rect())
+            cover.raise_()
     
     def get_version_injection_script(self):
         """獲取版本注入腳本"""

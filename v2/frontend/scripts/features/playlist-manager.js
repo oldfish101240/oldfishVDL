@@ -742,7 +742,9 @@ function startPlaylistDownload() {
     closePlaylistModal();
     tasks.forEach(task => downloadQueue.push(task));
 
-    if (typeof activePageName !== 'undefined' && activePageName === 'queue') {
+    if (typeof activePageName !== 'undefined' &&
+        typeof isQueueWorkspacePage === 'function' &&
+        isQueueWorkspacePage(activePageName)) {
         if (typeof renderQueue === 'function') renderQueue();
     } else if (typeof showPage === 'function') {
         showPage('queue');
@@ -764,7 +766,10 @@ function startPlaylistDownload() {
     const handleStartFailure = error => {
         console.error('Failed to start playlist download:', error);
         tasks.forEach(task => { task.status = '啟動失敗'; });
-        if (typeof activePageName !== 'undefined' && activePageName === 'queue' && typeof renderQueue === 'function') {
+        if (typeof activePageName !== 'undefined' &&
+            typeof isQueueWorkspacePage === 'function' &&
+            isQueueWorkspacePage(activePageName) &&
+            typeof renderQueue === 'function') {
             renderQueue();
         }
         if (typeof showModal === 'function') {

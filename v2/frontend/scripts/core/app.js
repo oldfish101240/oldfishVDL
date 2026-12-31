@@ -8,6 +8,14 @@ const pageCache = {};
 let activePageName = null;
 let pageTransitionId = 0;
 
+function getCanonicalPageName(pageName) {
+    return (pageName === 'home' || pageName === 'queue') ? 'queue' : pageName;
+}
+
+function isQueueWorkspacePage(pageName) {
+    return getCanonicalPageName(pageName) === 'queue';
+}
+
 /**
  * Load page content from external HTML file
  */
@@ -38,19 +46,29 @@ async function loadPageContent(pageName) {
 async function showPage(pageName) {
     const pageContent = document.getElementById('page-content');
     if (!pageContent || (activePageName === pageName && pageContent.children.length)) return;
+    const previousPageName = activePageName;
+    if (previousPageName &&
+        isQueueWorkspacePage(previousPageName) &&
+        isQueueWorkspacePage(pageName) &&
+        pageContent.children.length) {
+        activePageName = pageName;
+        document.getElementById('nav-queue').classList.add('selected');
+        if (typeof renderQueue === 'function') renderQueue();
+        const queueBottom = document.querySelector('.queue-bottom');
+        if (queueBottom) queueBottom.classList.add('visible');
+        return;
+    }
     activePageName = pageName;
+    const canonicalPageName = getCanonicalPageName(pageName);
     const transitionId = ++pageTransitionId;
     // Update navigation selection state
-    document.getElementById('nav-home').classList.remove('selected');
     document.getElementById('nav-queue').classList.remove('selected');
     document.getElementById('nav-settings').classList.remove('selected');
     const navAbout = document.getElementById('nav-about');
     if (navAbout) navAbout.classList.remove('selected');
 
     // Set current page navigation as selected
-    if (pageName === 'home') {
-        document.getElementById('nav-home').classList.add('selected');
-    } else if (pageName === 'queue') {
+    if (canonicalPageName === 'queue') {
         document.getElementById('nav-queue').classList.add('selected');
     } else if (pageName === 'settings') {
         document.getElementById('nav-settings').classList.add('selected');
@@ -63,9 +81,7 @@ async function showPage(pageName) {
 
     // Set scroll behavior
     if (mainEl) {
-        if (pageName === 'home') {
-            mainEl.style.overflowY = 'auto';
-        } else if (pageName === 'settings') {
+        if (pageName === 'settings') {
             mainEl.style.overflowY = 'auto';
         } else {
             mainEl.style.overflowY = 'hidden';
@@ -80,7 +96,7 @@ async function showPage(pageName) {
     if (transitionId !== pageTransitionId) return;
     
     // Load new page content
-    const html = await loadPageContent(pageName);
+    const html = await loadPageContent(canonicalPageName);
     if (transitionId !== pageTransitionId) return;
     pageContent.innerHTML = html;
     
@@ -94,7 +110,7 @@ async function showPage(pageName) {
     }, 80);
 
     // Page-specific initialization
-    if (pageName === 'queue') {
+    if (canonicalPageName === 'queue') {
         if (typeof renderQueue === 'function') renderQueue();
         // Show queue page bottom bar animation
         setTimeout(() => {
@@ -133,7 +149,7 @@ async function showPage(pageName) {
     // also hid the queue/settings bar immediately after scheduling it to show.
     const queueBottom = document.querySelector('.queue-bottom');
     const settingsBottom = document.querySelector('.settings-fixed-bottom');
-    if (pageName !== 'queue' && queueBottom) queueBottom.classList.remove('visible');
+    if (canonicalPageName !== 'queue' && queueBottom) queueBottom.classList.remove('visible');
     if (pageName !== 'settings' && settingsBottom) settingsBottom.classList.remove('visible');
 
     // Bind page-specific events
@@ -361,16 +377,7 @@ function saveSettings(silent = false) {
  * Bind page-specific events
  */
 function bindPageEvents(pageName) {
-    if (pageName === 'home') {
-        const urlInput = document.getElementById('video-url');
-        if (urlInput) {
-            urlInput.addEventListener('keypress', function(e) {
-                if (e.key === 'Enter') {
-                    if (typeof downloadVideo === 'function') downloadVideo();
-                }
-            });
-        }
-    } else if (pageName === 'queue') {
+    if (isQueueWorkspacePage(pageName)) {
         const urlInput = document.getElementById('queue-video-url');
         if (urlInput) {
             urlInput.addEventListener('keypress', function(e) {
@@ -424,6 +431,17 @@ function initializeInitialPage() {
     checkSavedCustomDownloadPath();
     showPage('home').catch(error => {
         console.error('初始主頁載入失敗:', error);
+    }).finally(() => {
+        const revealWhenReady = () => {
+            const themeReady = typeof ThemeManager === 'undefined' || ThemeManager.isStartupReady();
+            if (themeReady) {
+                window.__ofInitialPageReady = true;
+            } else {
+                setTimeout(revealWhenReady, 25);
+            }
+        };
+        // 等待初始頁面的淡入和設定檔主題套用完成，再顯示原生視窗內容。
+        setTimeout(revealWhenReady, 100);
     });
 }
 

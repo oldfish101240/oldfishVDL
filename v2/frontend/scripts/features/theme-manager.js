@@ -8,6 +8,7 @@ const ThemeManager = (function() {
     let themeMode = 'dark';
     let themeAccent = 'blue';
     let systemMq = null;
+    let startupReady = false;
 
     function normalizeMode(mode) {
         return VALID_MODES.includes(mode) ? mode : 'dark';
@@ -170,13 +171,16 @@ const ThemeManager = (function() {
                 .then(settings => {
                     loadThemeFromSettings(settings);
                     initThemePickerEvents();
+                    startupReady = true;
                 })
                 .catch(err => {
                     console.warn('[ThemeManager] 載入主題設定失敗:', err);
                     initThemeOnStartup();
+                    startupReady = true;
                 });
         }
         initThemeOnStartup();
+        startupReady = true;
         return Promise.resolve();
     }
 
@@ -188,6 +192,7 @@ const ThemeManager = (function() {
         initThemeOnStartup,
         initThemePickerEvents,
         loadThemeFromApi,
+        isStartupReady: () => startupReady,
         syncThemeModeCards,
         syncAccentSwatches
     };

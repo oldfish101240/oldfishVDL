@@ -1,9 +1,20 @@
 <!DOCTYPE html>
-<html lang="zh-tw" data-theme="dark" data-accent="blue" data-theme-mode="dark">
+<html lang="zh-tw" class="startup-pending" data-theme="dark" data-accent="blue" data-theme-mode="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>oldfish影片下載器</title>
+    <style>
+        html.startup-pending body { opacity: 0; }
+        html.startup-reveal body { animation: startupFadeIn 700ms ease-out both; }
+        @keyframes startupFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            html.startup-reveal body { animation-duration: 1ms; }
+        }
+    </style>
     <link rel="stylesheet" href="styles/themes/themes.css">
     <link rel="stylesheet" href="styles/pages/home.css">
     <link rel="stylesheet" href="styles/pages/queue.css">
@@ -31,13 +42,9 @@
             <div class="menu-btn" onclick="toggleSidebar()">
                 <img src="assets/menu.png" alt="menu">
             </div>
-            <div class="nav-item selected" id="nav-home" onclick="showPage('home')">
-                <img src="assets/home.png" alt="主頁">
-                <span class="nav-text">主頁</span>
-            </div>
-            <div class="nav-item" id="nav-queue" onclick="showPage('queue')">
-                <img src="assets/quene.png" alt="佇列">
-                <span class="nav-text">佇列</span>
+            <div class="nav-item selected" id="nav-queue" onclick="showPage('queue')">
+                <img src="assets/quene.png" alt="下載">
+                <span class="nav-text">下載</span>
             </div>
             <!-- 將以下兩個按鈕固定在側邊欄底部 -->
             <div class="sidebar-spacer"></div>
