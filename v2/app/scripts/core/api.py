@@ -22,7 +22,7 @@ if root_dir not in sys.path:
 from PySide6.QtCore import QObject, Slot, Signal, QTimer, QEventLoop
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtGui import QGuiApplication, QImage
-from scripts.utils.logger import api_console, download_console, video_info_console, debug_console, LogLevel
+from scripts.utils.logger import api_console, download_console, video_info_console, debug_console, progress_console, LogLevel
 from scripts.utils.file_utils import safe_path_join, get_download_path, resolve_relative_path, get_deno_path
 import re
 import base64
@@ -650,6 +650,7 @@ class Api(QObject):
                     if eta_str:
                         status = f"{status} - 剩餘 {eta_str}"
                 
+                progress_console(f"下載中【任務{task_id}】{percent:.1f}% - {status}")
                 try:
                     with self._lock:
                         self._last_progress_percent[str(task_id)] = float(percent)
@@ -703,6 +704,7 @@ class Api(QObject):
     def _notify_download_complete_safely(self, task_id, url, error=None, file_path=None):
         """安全地通知下載完成"""
         try:
+            cancelled = error == "__DOWNLOAD_CANCELLED__"
             # 先送出被節流的最後一筆進度，避免完成事件後才回寫舊百分比。
             self._progress_dispatcher.flush(task_id)
             download_console(f"[DBG] _notify_download_complete_safely 進入 task_id={task_id}", level=LogLevel.DEBUG)
@@ -712,12 +714,26 @@ class Api(QObject):
                     download_console("[DBG] _notify_download_complete_safely 已完成過，return", level=LogLevel.DEBUG)
                     return
                 self.completed_tasks.add(task_id)
-                if error:
+                if error or cancelled:
                     self.failed_tasks.add(task_id)
             download_console("[DBG] _notify_download_complete_safely 已釋放 _lock(completed_tasks)", level=LogLevel.DEBUG)
 
             if error:
-                self._safe_eval_js("window.onDownloadError", task_id, error)
+                if cancelled:
+                    with self._lock:
+                        task_format = self.task_formats.get(str(task_id), '')
+                        progress = self._last_progress_percent.get(str(task_id), 0.0)
+                    self._safe_eval_js(
+                        "window.updateDownloadProgress",
+                        task_id,
+                        progress,
+                        "已取消",
+                        '',
+                        '',
+                        task_format,
+                    )
+                else:
+                    self._safe_eval_js("window.onDownloadError", task_id, error)
                 # 即使出錯，也要移除正在下載標記，並處理等待中的任務
                 with self._lock:
                     if url in self.downloading_urls:
@@ -778,8 +794,9 @@ class Api(QObject):
                 download_console("[DBG] _notify_download_complete_safely 即將 _process_pending_tasks_for_url (完成分支)", level=LogLevel.DEBUG)
                 self._process_pending_tasks_for_url(url)
 
-            download_console("[DBG] _notify_download_complete_safely 即將 _safe_eval_js onDownloadComplete", level=LogLevel.DEBUG)
-            self._safe_eval_js("window.onDownloadComplete", task_id)
+            if not cancelled:
+                download_console("[DBG] _notify_download_complete_safely 即將 _safe_eval_js onDownloadComplete", level=LogLevel.DEBUG)
+                self._safe_eval_js("window.onDownloadComplete", task_id)
             
             # 發送通知（根據播放清單通知設定決定時機）
             settings = self.settings_manager.load_settings()
@@ -905,7 +922,8 @@ class Api(QObject):
             with self._lock:
                 task_format = self.task_formats.get(str(task_id), '')
             download_console("[DBG] _process_pending_tasks_for_url 已釋放 _lock，即將 _safe_eval_js", level=LogLevel.DEBUG)
-            self._safe_eval_js("window.updateDownloadProgress", task_id, 0, "等待中", '', '', task_format)
+            waiting_status = "已暫停" if self.downloader.is_paused(task_id) else "等待中"
+            self._safe_eval_js("window.updateDownloadProgress", task_id, 0, waiting_status, '', '', task_format)
             
             # 將任務提交到排程器
             self.scheduler.submit(
@@ -1348,14 +1366,25 @@ class Api(QObject):
             playlist_group_id = task.get('playlistGroupId')
             playlist_title = task.get('playlistTitle') or task.get('playlist_title')
             subfolder = _sanitize_folder_name(playlist_title) if playlist_title else None
+            retry_of = task.get('retryOf')
 
             if playlist_group_id:
                 with self._lock:
+                    if retry_of is not None:
+                        self.task_playlist_groups.pop(str(retry_of), None)
                     self.task_playlist_groups[str(task_id)] = playlist_group_id
                     if playlist_title:
                         self.playlist_titles[str(playlist_group_id)] = playlist_title
 
-            return self._start_download_impl(task_id, url, quality, format_type, subfolder=subfolder)
+            return self._start_download_impl(
+                task_id,
+                url,
+                quality,
+                format_type,
+                subfolder=subfolder,
+                title=str(task.get('title') or ''),
+                playlist_title=str(playlist_title or ''),
+            )
         except Exception as e:
             download_console(f"add_to_queue 失敗: {e}", level=LogLevel.ERROR)
             return f"加入佇列失敗: {e}"
@@ -1423,6 +1452,7 @@ class Api(QObject):
                     self.task_urls[str(task_id)] = url
                     if url not in self.pending_tasks_by_url:
                         self.pending_tasks_by_url[url] = []
+                    self.downloader.register_task(task_id)
                     self.pending_tasks_by_url[url].append({
                         'task_id': task_id,
                         'url': url,
@@ -1895,11 +1925,63 @@ class Api(QObject):
             return f"失敗: {e}"
     
     @Slot(str, result=str)
-    def cancel_download(self, task_id):
-        """取消下載"""
+    def pause_download(self, task_id):
+        """暫停下載或等待中的任務"""
         try:
-            self.downloader.cancel_download(task_id)
-            return "下載已取消"
+            task_id = int(task_id)
+            if not self.downloader.pause_download(task_id):
+                return "暫停失敗：找不到可暫停的任務"
+            self._progress_dispatcher.flush(task_id)
+            with self._lock:
+                progress = self._last_progress_percent.get(str(task_id), 0.0)
+                task_format = self.task_formats.get(str(task_id), '')
+            self._safe_eval_js("window.updateDownloadProgress", task_id, progress, "已暫停", '', '', task_format)
+            return "已暫停"
+        except Exception as e:
+            download_console(f"暫停下載失敗: {e}", level=LogLevel.ERROR)
+            return f"暫停失敗: {e}"
+
+    @Slot(str, result=str)
+    def resume_download(self, task_id):
+        """繼續已暫停的下載或等待中的任務"""
+        try:
+            task_id = int(task_id)
+            if not self.downloader.resume_download(task_id):
+                return "繼續失敗：找不到可繼續的任務"
+            with self._lock:
+                progress = self._last_progress_percent.get(str(task_id), 0.0)
+                task_format = self.task_formats.get(str(task_id), '')
+            status = "下載中" if self.scheduler.is_running(task_id) else "等待中"
+            self._safe_eval_js("window.updateDownloadProgress", task_id, progress, status, '', '', task_format)
+            return "已繼續"
+        except Exception as e:
+            download_console(f"繼續下載失敗: {e}", level=LogLevel.ERROR)
+            return f"繼續失敗: {e}"
+
+    @Slot(str, result=str)
+    def cancel_download(self, task_id):
+        """取消下載或等待中的任務"""
+        try:
+            task_id = int(task_id)
+            pending_only = False
+            with self._lock:
+                for url, pending_tasks in list(self.pending_tasks_by_url.items()):
+                    remaining = [task for task in pending_tasks if int(task['task_id']) != task_id]
+                    if len(remaining) != len(pending_tasks):
+                        pending_only = True
+                        if remaining:
+                            self.pending_tasks_by_url[url] = remaining
+                        else:
+                            del self.pending_tasks_by_url[url]
+                progress = self._last_progress_percent.get(str(task_id), 0.0)
+                task_format = self.task_formats.get(str(task_id), '')
+
+            if not self.downloader.cancel_download(task_id):
+                return "取消失敗：找不到可取消的任務"
+            if pending_only:
+                self.downloader.forget_task(task_id)
+            self._safe_eval_js("window.updateDownloadProgress", task_id, progress, "已取消", '', '', task_format)
+            return "已取消"
         except Exception as e:
             download_console(f"取消下載失敗: {e}", level=LogLevel.ERROR)
             return f"取消失敗: {e}"

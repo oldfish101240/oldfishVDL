@@ -63,27 +63,39 @@
 }
 
 #queue-summary-downloading {
-    background: rgba(59, 130, 246, 0.12);
+    background: rgba(59, 130, 246, 0.14);
     color: #60a5fa;
-    border-color: rgba(59, 130, 246, 0.28);
+    border-color: rgba(59, 130, 246, 0.30);
 }
 
 #queue-summary-waiting {
-    background: rgba(245, 158, 11, 0.12);
+    background: rgba(245, 158, 11, 0.14);
     color: #fbbf24;
-    border-color: rgba(245, 158, 11, 0.28);
+    border-color: rgba(245, 158, 11, 0.30);
+}
+
+#queue-summary-paused {
+    background: rgba(155, 89, 182, 0.14);
+    color: #9b59b6;
+    border-color: rgba(155, 89, 182, 0.30);
 }
 
 #queue-summary-failed {
-    background: rgba(239, 68, 68, 0.12);
+    background: rgba(239, 68, 68, 0.14);
     color: #f87171;
-    border-color: rgba(239, 68, 68, 0.28);
+    border-color: rgba(239, 68, 68, 0.30);
+}
+
+#queue-summary-cancelled {
+    background: rgba(161, 161, 170, 0.14);
+    color: #a1a1aa;
+    border-color: rgba(161, 161, 170, 0.22);
 }
 
 #queue-summary-completed {
-    background: color-mix(in srgb, var(--of-accent) 12%, transparent);
-    color: var(--of-accent);
-    border-color: color-mix(in srgb, var(--of-accent) 30%, transparent);
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.30);
 }
 
 [data-theme="light"] #queue-summary-downloading {
@@ -298,8 +310,16 @@
     background: #f59e0b;
 }
 
+.queue-item.status-paused::before {
+    background: #9b59b6;
+}
+
 .queue-item.status-failed::before {
     background: #ef4444;
+}
+
+.queue-item.status-cancelled::before {
+    background: #a1a1aa;
 }
 
 .queue-item.completed,
@@ -525,6 +545,14 @@
     color: #f87171;
 }
 
+.queue-status-pill.is-paused {
+    color: #9b59b6;
+}
+
+.queue-status-pill.is-cancelled {
+    color: #a1a1aa;
+}
+
 [data-theme="light"] .queue-status-pill.is-downloading {
     color: #2563eb;
 }
@@ -579,8 +607,16 @@
     background: #f59e0b;
 }
 
+.status-paused .progress-bar {
+    background: #9b59b6;
+}
+
 .status-failed .progress-bar {
     background: #ef4444;
+}
+
+.status-cancelled .progress-bar {
+    background: #a1a1aa;
 }
 
 .completed-badge {
@@ -619,6 +655,14 @@
     background: color-mix(in srgb, var(--of-text-primary) 8%, transparent);
     border-color: color-mix(in srgb, var(--of-text-primary) 10%, transparent);
     color: var(--of-text-primary);
+}
+
+.queue-download-cancel:hover:not(:disabled) {
+    color: #f87171;
+}
+
+.queue-item-action-btn[hidden] {
+    display: none;
 }
 
 .queue-item-action-btn:disabled {

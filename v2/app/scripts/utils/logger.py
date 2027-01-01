@@ -6,6 +6,11 @@
 
 import os
 import sys
+import threading
+
+_progress_lock = threading.Lock()
+_progress_width = 0
+_progress_active = False
 
 class LogLevel:
     """日誌等級"""
@@ -147,19 +152,29 @@ def main_window_console(message, level=LogLevel.DEBUG):
 
 def progress_console(message):
     """進度輸出"""
+    global _progress_width, _progress_active
     if _should_log(LogLevel.INFO):
         try:
-            sys.stdout.write('\r' + message)
-            sys.stdout.flush()
+            with _progress_lock:
+                padding = max(0, _progress_width - len(message))
+                sys.stdout.write('\r' + message + (' ' * padding))
+                sys.stdout.flush()
+                _progress_width = max(_progress_width, len(message))
+                _progress_active = True
         except Exception:
             # 後備：若 stdout 不可寫，使用一般列印
             print(message)
 
 def end_progress_line():
     """結束進度行"""
+    global _progress_width, _progress_active
     if _should_log(LogLevel.INFO):
         try:
-            sys.stdout.write('\n')
-            sys.stdout.flush()
+            with _progress_lock:
+                if _progress_active:
+                    sys.stdout.write('\n')
+                    sys.stdout.flush()
+                    _progress_width = 0
+                    _progress_active = False
         except Exception:
             pass

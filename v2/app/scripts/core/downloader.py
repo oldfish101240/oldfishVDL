@@ -17,7 +17,7 @@ root_dir = os.path.dirname(parent_dir)  # main
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from scripts.utils.logger import download_console, LogLevel
+from scripts.utils.logger import download_console, end_progress_line, LogLevel
 from scripts.utils.file_utils import safe_path_join, resolve_relative_path, get_deno_path
 
 class Downloader:
@@ -30,6 +30,62 @@ class Downloader:
         self.complete_callback = complete_callback
         self.active_downloads = {}
         self._lock = threading.Lock()
+        self._task_controls = {}
+
+    def register_task(self, task_id):
+        """Create pause/cancel controls before a queued task starts."""
+        control = {
+            'resume_event': threading.Event(),
+            'cancel_event': threading.Event(),
+        }
+        control['resume_event'].set()
+        with self._lock:
+            return self._task_controls.setdefault(task_id, control)
+
+    def pause_download(self, task_id):
+        with self._lock:
+            control = self._task_controls.get(task_id)
+            if not control or control['cancel_event'].is_set():
+                return False
+            control['resume_event'].clear()
+            return True
+
+    def resume_download(self, task_id):
+        with self._lock:
+            control = self._task_controls.get(task_id)
+            if not control or control['cancel_event'].is_set():
+                return False
+            control['resume_event'].set()
+            return True
+
+    def cancel_download(self, task_id):
+        with self._lock:
+            control = self._task_controls.get(task_id)
+            if not control:
+                return False
+            control['cancel_event'].set()
+            control['resume_event'].set()
+            return True
+
+    def is_cancelled(self, task_id):
+        with self._lock:
+            control = self._task_controls.get(task_id)
+            return bool(control and control['cancel_event'].is_set())
+
+    def is_paused(self, task_id):
+        with self._lock:
+            control = self._task_controls.get(task_id)
+            return bool(control and not control['resume_event'].is_set())
+
+    def forget_task(self, task_id):
+        with self._lock:
+            self._task_controls.pop(task_id, None)
+
+    def _wait_for_task_control(self, task_id):
+        control = self.register_task(task_id)
+        control['resume_event'].wait()
+        if control['cancel_event'].is_set():
+            raise yt_dlp.utils.DownloadCancelled(f"任務 {task_id} 已取消")
     
     def start_download(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         """開始下載"""
@@ -63,6 +119,7 @@ class Downloader:
 
     def download_once(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
         """同步執行一次下載（不自行開 thread；供排程器控制併發/重試）。\n\n        成功回傳最終檔案路徑（可能為 None）。失敗則 raise Exception。\n        """
+        self._wait_for_task_control(task_id)
         download_console(f"【任務{task_id}】開始下載: {url}", level=LogLevel.INFO)
 
         # 先驗證可用的格式（可選，用於調試）
@@ -138,11 +195,15 @@ class Downloader:
                     last_filename['path'] = fn
             except Exception:
                 pass
+            self._wait_for_task_control(task_id)
             self._progress_hook(d, task_id)
         ydl_opts['progress_hooks'] = [hook]
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+        finally:
+            end_progress_line()
 
         download_console(f"【任務{task_id}】下載完成", level=LogLevel.INFO)
         final_path = last_filename['path'] if last_filename.get('path') else None
@@ -363,14 +424,6 @@ class Downloader:
         elif d['status'] == 'finished':
             download_console(f"【任務{task_id}】檔案處理完成: {d['filename']}")
     
-    def cancel_download(self, task_id):
-        """取消下載"""
-        with self._lock:
-            if task_id in self.active_downloads:
-                # 注意：yt-dlp 沒有直接的取消方法，這裡只是移除追蹤
-                del self.active_downloads[task_id]
-                download_console(f"【任務{task_id}】下載已取消")
-    
     def get_download_status(self, task_id):
         """獲取下載狀態"""
         with self._lock:
@@ -389,6 +442,8 @@ class DownloadScheduler:
         self._q = queue.Queue()
         self._stop = threading.Event()
         self._workers = []
+        self._running_tasks = set()
+        self._running_lock = threading.Lock()
 
         for i in range(self.max_concurrent):
             t = threading.Thread(target=self._worker_loop, args=(i,), daemon=True)
@@ -396,6 +451,7 @@ class DownloadScheduler:
             self._workers.append(t)
 
     def submit(self, task_id, url, quality, format_type, downloads_dir=None, add_resolution_to_filename=False, original_format=None, filename_suffix=None):
+        self.downloader.register_task(int(task_id))
         self._q.put({
             'task_id': int(task_id),
             'url': url,
@@ -410,9 +466,14 @@ class DownloadScheduler:
     def _emit_status(self, task_id, text):
         try:
             if callable(self.status_callback):
-                self.status_callback(int(task_id), str(text))
+                status = "已暫停" if self.downloader.is_paused(int(task_id)) else str(text)
+                self.status_callback(int(task_id), status)
         except Exception:
             pass
+
+    def is_running(self, task_id):
+        with self._running_lock:
+            return int(task_id) in self._running_tasks
 
     def _worker_loop(self, worker_id):
         while not self._stop.is_set():
@@ -425,6 +486,8 @@ class DownloadScheduler:
                 continue
 
             task_id = job.get('task_id')
+            with self._running_lock:
+                self._running_tasks.add(int(task_id))
             url = job.get('url')
             quality = job.get('quality')
             format_type = job.get('format_type')
@@ -434,8 +497,11 @@ class DownloadScheduler:
             filename_suffix = job.get('filename_suffix')
 
             last_err = None
+            cancelled = False
             for attempt in range(1, self.retry_count + 1):
                 try:
+                    if self.downloader.is_cancelled(task_id):
+                        raise yt_dlp.utils.DownloadCancelled(f"任務 {task_id} 已取消")
                     if attempt > 1:
                         self._emit_status(task_id, f"下載失敗，重試中({attempt}/{self.retry_count})")
                     final_path = self.downloader.download_once(
@@ -448,23 +514,33 @@ class DownloadScheduler:
                         original_format=original_format,
                         filename_suffix=filename_suffix,
                     )
+                    if self.downloader.is_cancelled(task_id):
+                        raise yt_dlp.utils.DownloadCancelled(f"任務 {task_id} 已取消")
                     if self.downloader.complete_callback:
                         self.downloader.complete_callback(task_id, url, file_path=final_path)
+                    last_err = None
+                    break
+                except yt_dlp.utils.DownloadCancelled:
+                    cancelled = True
                     last_err = None
                     break
                 except Exception as e:
                     last_err = e
                     download_console(f"【任務{task_id}】worker{worker_id} 下載失敗({attempt}/{self.retry_count}): {e}", level=LogLevel.ERROR)
 
-            if last_err is not None:
-                # 最終失敗才回報 error（由 Api 決定是否彈窗）
-                if self.downloader.complete_callback:
-                    try:
-                        self.downloader.complete_callback(task_id, url, error=str(last_err))
-                    except Exception:
-                        pass
-
             try:
+                if cancelled:
+                    if self.downloader.complete_callback:
+                        self.downloader.complete_callback(task_id, url, error="__DOWNLOAD_CANCELLED__")
+                elif last_err is not None:
+                    # 最終失敗才回報 error（由 Api 決定是否彈窗）
+                    if self.downloader.complete_callback:
+                        try:
+                            self.downloader.complete_callback(task_id, url, error=str(last_err))
+                        except Exception:
+                            pass
+            finally:
+                self.downloader.forget_task(task_id)
+                with self._running_lock:
+                    self._running_tasks.discard(int(task_id))
                 self._q.task_done()
-            except Exception:
-                pass

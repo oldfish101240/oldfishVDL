@@ -9,12 +9,16 @@ let queueRenderTimer = null;
 const collapsedState = {};
 
 function getQueueStatusCounts(tasks) {
-    const counts = { downloading: 0, waiting: 0, failed: 0, completed: 0 };
+    const counts = { downloading: 0, waiting: 0, paused: 0, failed: 0, cancelled: 0, completed: 0 };
     (tasks || []).forEach(task => {
         const status = typeof task.status === 'string' ? task.status : '';
         if (status === '已完成') {
             counts.completed++;
-        } else if (status === '等待中') {
+        } else if (status === '已取消') {
+            counts.cancelled++;
+        } else if (status === '已暫停') {
+            counts.paused++;
+        } else if (status.startsWith('等待')) {
             counts.waiting++;
         } else if (
             status.startsWith('下載中') ||
@@ -35,11 +39,15 @@ function updateQueueSummary() {
     const counts = getQueueStatusCounts(downloadQueue);
     const downloadingSummary = document.getElementById('queue-summary-downloading');
     const waitingSummary = document.getElementById('queue-summary-waiting');
+    const pausedSummary = document.getElementById('queue-summary-paused');
     const failedSummary = document.getElementById('queue-summary-failed');
+    const cancelledSummary = document.getElementById('queue-summary-cancelled');
     const completedSummary = document.getElementById('queue-summary-completed');
     if (downloadingSummary) downloadingSummary.textContent = `下載中 ${counts.downloading}`;
     if (waitingSummary) waitingSummary.textContent = `等待中 ${counts.waiting}`;
+    if (pausedSummary) pausedSummary.textContent = `已暫停 ${counts.paused}`;
     if (failedSummary) failedSummary.textContent = `失敗 ${counts.failed}`;
+    if (cancelledSummary) cancelledSummary.textContent = `已取消 ${counts.cancelled}`;
     if (completedSummary) completedSummary.textContent = `已完成 ${counts.completed}`;
 }
 
@@ -142,7 +150,13 @@ function renderQueue() {
         if (s === '已完成') {
             return { key: 'completed', label: '已完成' };
         }
-        if (s === '等待中') {
+        if (s === '已取消') {
+            return { key: 'cancelled', label: '已取消' };
+        }
+        if (s === '已暫停') {
+            return { key: 'paused', label: '已暫停' };
+        }
+        if (s.startsWith('等待')) {
             return { key: 'waiting', label: '等待中' };
         }
         if (s.startsWith('下載中') || s.includes('合併中') || s.includes('轉碼中')) {
@@ -180,6 +194,9 @@ function renderQueue() {
     function renderOneTask(task, isNested, indexNumber) {
         const statusMeta = getStatusMeta(task.status);
         const isCompleted = statusMeta.key === 'completed';
+        const isControllable = ['downloading', 'waiting', 'paused'].includes(statusMeta.key);
+        const isPaused = statusMeta.key === 'paused';
+        const isCancelled = statusMeta.key === 'cancelled';
         const pctValue = isCompleted ? 100 : (Number.isFinite(Number(task.progress)) ? Number(task.progress) : 0);
         const pctText = `${pctValue.toFixed(1)}%`;
         const thumbnailContent = renderThumbnailContent(task.thumbnail);
@@ -212,7 +229,18 @@ function renderQueue() {
                 </div>
             </div>
             <div class="queue-item-actions">
-                <button type="button" class="queue-item-action-btn" title="開啟檔案位置" aria-label="開啟檔案位置" onclick="openFileLocation(${task.id})" ${isCompleted ? '' : 'disabled'}>
+                <button type="button" class="queue-item-action-btn queue-download-toggle" data-control="toggle" title="${isPaused ? '繼續下載' : '暫停下載'}" aria-label="${isPaused ? '繼續下載' : '暫停下載'}" onclick="${isPaused ? 'resumeDownload' : 'pauseDownload'}(${task.id})" ${isControllable ? '' : 'hidden'}>
+                    ${isPaused
+                        ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>'
+                        : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>'}
+                </button>
+                <button type="button" class="queue-item-action-btn queue-download-cancel" data-control="cancel" title="取消下載" aria-label="取消下載" onclick="cancelDownload(${task.id})" ${isControllable ? '' : 'hidden'}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+                </button>
+                <button type="button" class="queue-item-action-btn queue-download-retry" data-control="retry" title="重新下載" aria-label="重新下載" onclick="retryCancelledDownload(${task.id})" ${isCancelled ? '' : 'hidden'}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2.05-4.95L20 12"/></svg>
+                </button>
+                <button type="button" class="queue-item-action-btn" data-control="open-folder" title="開啟檔案位置" aria-label="開啟檔案位置" onclick="openFileLocation(${task.id})" ${isCompleted ? '' : 'disabled'}>
                     ${FOLDER_ICON_SVG}
                 </button>
             </div>
@@ -375,6 +403,9 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
     if (oldStatus === '已完成' && status !== '已完成') {
         return;
     }
+    if (oldStatus === '已取消' && status !== '已取消') {
+        return;
+    }
     
     // 進度數值處理（單調遞增）
     const incomingProgress = Number(progress);
@@ -392,7 +423,9 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
     const s = typeof status === 'string' && status.trim() ? status.trim() : '等待中';
     let statusKey = 'waiting';
     if (isCompleted) statusKey = 'completed';
-    else if (s === '等待中') statusKey = 'waiting';
+    else if (s === '已暫停') statusKey = 'paused';
+    else if (s === '已取消') statusKey = 'cancelled';
+    else if (s.startsWith('等待')) statusKey = 'waiting';
     else if (s.startsWith('下載中') || s.includes('合併中') || s.includes('轉碼中')) statusKey = 'downloading';
     else statusKey = 'failed';
 
@@ -402,9 +435,17 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
         const progressBar = itemDiv.querySelector('.progress-bar');
         const progressText = itemDiv.querySelector('.progress-text');
         const progressPct = itemDiv.querySelector('.queue-progress-pct');
-        const openFolderBtn = itemDiv.querySelector('.queue-item-action-btn');
+        const openFolderBtn = itemDiv.querySelector('[data-control="open-folder"]');
 
-        itemDiv.classList.remove('status-completed', 'status-downloading', 'status-waiting', 'status-failed', 'completed');
+        itemDiv.classList.remove(
+            'status-completed',
+            'status-downloading',
+            'status-waiting',
+            'status-paused',
+            'status-failed',
+            'status-cancelled',
+            'completed'
+        );
         itemDiv.classList.add(`status-${statusKey}`);
         if (isCompleted) itemDiv.classList.add('completed');
 
@@ -426,6 +467,22 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
             openFolderBtn.style.opacity = '';
             openFolderBtn.style.cursor = '';
         }
+        const toggleBtn = itemDiv.querySelector('[data-control="toggle"]');
+        const cancelBtn = itemDiv.querySelector('[data-control="cancel"]');
+        const retryBtn = itemDiv.querySelector('[data-control="retry"]');
+        const canControl = ['downloading', 'waiting', 'paused'].includes(statusKey);
+        const isPaused = statusKey === 'paused';
+        if (toggleBtn) {
+            toggleBtn.hidden = !canControl;
+            toggleBtn.title = isPaused ? '繼續下載' : '暫停下載';
+            toggleBtn.setAttribute('aria-label', toggleBtn.title);
+            toggleBtn.setAttribute('onclick', `${isPaused ? 'resumeDownload' : 'pauseDownload'}(${task.id})`);
+            toggleBtn.innerHTML = isPaused
+                ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>'
+                : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>';
+        }
+        if (cancelBtn) cancelBtn.hidden = !canControl;
+        if (retryBtn) retryBtn.hidden = statusKey !== 'cancelled';
 
         // 若屬於播放清單，同步更新該播放清單卡片的總體進度條及狀態
         if (task.playlistGroupId) {
@@ -469,6 +526,132 @@ window.updateDownloadProgress = function(taskId, progress, status = '下載中',
     }
 };
 
+function runQueueTaskAction(taskId, actionName) {
+    const backend = (typeof __getBackendApi === 'function')
+        ? __getBackendApi()
+        : (window.api || (window.pywebview && window.pywebview.api));
+    if (!backend || typeof backend[actionName] !== 'function') {
+        if (typeof showModal === 'function') showModal('錯誤', '下載控制功能目前無法使用。');
+        return;
+    }
+    Promise.resolve(backend[actionName](String(taskId))).then(result => {
+        if (typeof result === 'string' && (result.includes('失敗') || result.includes('找不到'))) {
+            if (typeof showModal === 'function') showModal('錯誤', result);
+        }
+    }).catch(error => {
+        console.error(`下載任務 ${taskId} 控制失敗:`, error);
+        if (typeof showModal === 'function') showModal('錯誤', `控制下載任務失敗：${error}`);
+    });
+}
+
+function pauseDownload(taskId) {
+    runQueueTaskAction(taskId, 'pause_download');
+}
+
+function resumeDownload(taskId) {
+    runQueueTaskAction(taskId, 'resume_download');
+}
+
+function cancelDownload(taskId) {
+    runQueueTaskAction(taskId, 'cancel_download');
+}
+
+function retryCancelledDownload(taskId) {
+    const taskIndex = downloadQueue.findIndex(task => String(task.id) === String(taskId));
+    const cancelledTask = taskIndex >= 0 ? downloadQueue[taskIndex] : null;
+    if (!cancelledTask || cancelledTask.status !== '已取消') {
+        if (typeof showModal === 'function') showModal('錯誤', '找不到可重新下載的已取消任務。');
+        return;
+    }
+
+    const backend = (typeof __getBackendApi === 'function')
+        ? __getBackendApi()
+        : (window.api || (window.pywebview && window.pywebview.api));
+    if (!backend || typeof backend.add_to_queue !== 'function') {
+        if (typeof showModal === 'function') showModal('錯誤', '重新下載功能目前無法使用。');
+        return;
+    }
+
+    const retryTask = {
+        ...cancelledTask,
+        id: nextTaskId++,
+        retryOf: cancelledTask.id,
+        status: '等待中',
+        progress: 0,
+        filePath: '',
+        eta: ''
+    };
+    downloadQueue[taskIndex] = retryTask;
+    renderQueue();
+
+    const restoreCancelledTask = () => {
+        const retryIndex = downloadQueue.findIndex(task => String(task.id) === String(retryTask.id));
+        if (retryIndex !== -1) downloadQueue[retryIndex] = cancelledTask;
+        renderQueue();
+    };
+    const showStartError = error => {
+        restoreCancelledTask();
+        console.error(`重新下載任務 ${taskId} 失敗:`, error);
+        if (typeof showModal === 'function') {
+            showModal('錯誤', `重新下載失敗：${error && error.message ? error.message : error}`);
+        }
+    };
+
+    let enqueueResult;
+    try {
+        enqueueResult = backend.add_to_queue(JSON.stringify(retryTask));
+    } catch (error) {
+        showStartError(error);
+        return;
+    }
+
+    Promise.resolve(enqueueResult).then(result => {
+        if (typeof result === 'string' && result.startsWith('FILE_EXISTS:')) {
+            const existingFile = result.substring('FILE_EXISTS:'.length);
+            const fileName = existingFile.split(/[/\\]/).pop();
+            if (typeof showConfirmModal !== 'function') {
+                backend.confirm_redownload(retryTask.id, false).catch(error => {
+                    console.error(`取消重新下載任務 ${retryTask.id} 失敗:`, error);
+                });
+                restoreCancelledTask();
+                return;
+            }
+
+            window._pendingTaskId = retryTask.id;
+            showConfirmModal(
+                '檔案已存在',
+                '下載資料夾中已存在同名檔案：<br><strong>' +
+                    (typeof escapeHtml === 'function' ? escapeHtml(fileName) : fileName) +
+                    '</strong><br><br>是否要刪除舊檔案並重新下載？',
+                () => {
+                    delete window._pendingTaskId;
+                    Promise.resolve(backend.confirm_redownload(retryTask.id, true))
+                        .then(confirmResult => {
+                            if (typeof confirmResult === 'string' &&
+                                (confirmResult.includes('失敗') || confirmResult.includes('找不到'))) {
+                                showStartError(confirmResult);
+                                return;
+                            }
+                            delete retryTask.retryOf;
+                            renderQueue();
+                        })
+                        .catch(showStartError);
+                },
+                restoreCancelledTask
+            );
+            return;
+        }
+
+        if (typeof result === 'string' &&
+            (result.includes('失敗') || result.includes('錯誤') || result.includes('缺少'))) {
+            showStartError(result);
+            return;
+        }
+        delete retryTask.retryOf;
+        renderQueue();
+    }).catch(showStartError);
+}
+
 /**
  * Open downloaded file location
  * Backend returns immediately, actual opening runs in background to avoid blocking UI
@@ -483,7 +666,7 @@ function openFileLocation(taskId) {
         if (typeof showModal === 'function') showModal("錯誤", "找不到指定的下載任務。");
         return;
     }
-    const btn = document.querySelector(`[data-task-id="${taskId}"] .queue-item-action-btn`);
+    const btn = document.querySelector(`[data-task-id="${taskId}"] [data-control="open-folder"]`);
     if (btn) {
         btn.disabled = true;
         btn.style.opacity = '0.5';

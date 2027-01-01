@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -12,6 +13,7 @@ sys.path.insert(0, os.path.abspath(APP_DIR))
 from scripts.config.constants import DEFAULT_SETTINGS
 from scripts.config.settings import SettingsManager
 from scripts.core.video_info import cache_thumbnail
+from scripts.core.downloader import Downloader, yt_dlp
 from scripts.services.progress_dispatcher import ProgressDispatcher
 
 
@@ -36,6 +38,34 @@ class ProgressDispatcherTests(unittest.TestCase):
         self.assertEqual(received[0], (1, 10))
         self.assertEqual(received[-1], (1, 30))
         self.assertLessEqual(len(received), 2)
+
+
+class DownloadControlTests(unittest.TestCase):
+    def test_pause_resume_and_cancel_controls(self):
+        with tempfile.TemporaryDirectory() as root:
+            downloader = Downloader(root)
+            downloader.register_task(7)
+
+            self.assertTrue(downloader.pause_download(7))
+            self.assertTrue(downloader.is_paused(7))
+            self.assertTrue(downloader.resume_download(7))
+            self.assertFalse(downloader.is_paused(7))
+
+            self.assertTrue(downloader.pause_download(7))
+            raised = []
+
+            def wait_for_control():
+                try:
+                    downloader._wait_for_task_control(7)
+                except yt_dlp.utils.DownloadCancelled:
+                    raised.append(True)
+
+            thread = threading.Thread(target=wait_for_control)
+            thread.start()
+            self.assertTrue(downloader.cancel_download(7))
+            thread.join(timeout=1)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(raised, [True])
 
 
 class FrontendRuntimePathTests(unittest.TestCase):
